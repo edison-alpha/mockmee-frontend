@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useCheckoutRedirect } from "@/lib/app/use-checkout-redirect";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Clock, Copy, Loader2, Wallet } from "lucide-react";
 import { api, ApiError, type OrderState } from "@/lib/app/api";
@@ -12,9 +12,8 @@ import { QrCode } from "./bits";
 import { Btn, Card, Chip, Field, IconBtn, PageTitle, Stepper, useToast } from "./ui";
 
 export function PayFlow() {
-  const router = useRouter();
+  const destination = useCheckoutRedirect("pay");
   const toast = useToast();
-  const hydrated = useApp((s) => s.hydrated);
   const draft = useApp((s) => s.draft);
   const pay = useApp((s) => s.payment);
   const memoDefault = useApp((s) => s.settings.memoAddress);
@@ -30,11 +29,6 @@ export function PayFlow() {
   }, []);
   useEffect(() => setMemo(memoDefault), [memoDefault]);
 
-  // Nothing to pay for: send the visitor back to the start of the flow.
-  useEffect(() => {
-    if (hydrated && (!draft || !pay)) router.replace("/check");
-  }, [hydrated, draft, pay, router]);
-
   // A request that runs out of time stops accepting payment.
   useEffect(() => {
     if (pay && (pay.status === "waiting" || pay.status === "underpaid") && now >= pay.expiresAt) actions.patchPayment({ status: "expired" });
@@ -44,9 +38,6 @@ export function PayFlow() {
   const orderId = pay?.id;
   const token = pay?.token;
   const settled = pay?.status === "confirmed";
-  useEffect(() => {
-    if (settled && draft) router.replace("/check/making");
-  }, [settled, draft, router]);
   useEffect(() => {
     if (!orderId || !token || settled) return;
     let live = true;
@@ -66,9 +57,11 @@ export function PayFlow() {
     };
     void poll();
     const t = setInterval(poll, 3000);
+    window.addEventListener("focus", poll);
     return () => {
       live = false;
       clearInterval(t);
+      window.removeEventListener("focus", poll);
     };
   }, [orderId, token, settled, pay?.expiresAt]);
 
@@ -108,10 +101,10 @@ export function PayFlow() {
     }
   }
 
-  if (!pay || !draft) {
+  if (!pay || destination) {
     return (
       <div className="mx-auto max-w-[920px]">
-        <p className="py-24 text-center text-[15px] text-mute">Opening your payment request…</p>
+        <p className="py-24 text-center text-[15px] text-mute">{destination ? "Opening your receipt…" : "Opening your payment request…"}</p>
       </div>
     );
   }
@@ -125,7 +118,7 @@ export function PayFlow() {
   };
   const uri = pay.uri;
   const remaining = Math.max(0, +(pay.amount - pay.received).toFixed(8));
-  const evidence = draft.kind === "evidence";
+  const evidence = draft?.kind === "evidence";
 
   const header = (title: string, sub: string) => (
     <>
@@ -155,7 +148,7 @@ export function PayFlow() {
             <Btn disabled={pay.received > 0} loading={renewing} onClick={() => void renew()}>
               New payment request
             </Btn>
-            <Btn variant="secondary" href="/check" onClick={() => actions.setPayment(null)}>
+            <Btn variant="secondary" href="/check" onClick={actions.cancelCheckout}>
               Check another post
             </Btn>
           </div>
@@ -284,7 +277,7 @@ export function PayFlow() {
           {problem && <p className="mt-3 text-[12px] text-warn">{problem}</p>}
         </Card>
       </div>
-      <Btn variant="link" className="mt-6" href="/check" iconRight={<ArrowRight size={14} />} onClick={() => actions.setPayment(null)}>
+      <Btn variant="link" className="mt-6" href="/check" iconRight={<ArrowRight size={14} />} onClick={actions.cancelCheckout}>
         Cancel and edit the check
       </Btn>
     </div>

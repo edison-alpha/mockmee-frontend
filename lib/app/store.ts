@@ -11,6 +11,7 @@ type State = {
   settings: Settings;
   draft: Draft | null;
   payment: Payment | null;
+  completedReceiptId: number | null;
 };
 
 const KEY = "mockme.v2";
@@ -21,6 +22,7 @@ const initial: State = {
   settings: { memoAddress: "", showUsd: false },
   draft: null,
   payment: null,
+  completedReceiptId: null,
 };
 
 let state = initial;
@@ -32,8 +34,8 @@ function emit() {
 
 function persist() {
   try {
-    const { receipts, settings, draft, payment } = state;
-    window.localStorage.setItem(KEY, JSON.stringify({ receipts, settings, draft, payment }));
+    const { receipts, settings, draft, payment, completedReceiptId } = state;
+    window.localStorage.setItem(KEY, JSON.stringify({ receipts, settings, draft, payment, completedReceiptId }));
   } catch {
     // Private mode: the app still works for this tab.
   }
@@ -98,8 +100,26 @@ export function paymentFrom(o: OrderCreated): Payment {
 }
 
 export const actions = {
-  setDraft: (draft: Draft | null) => set({ draft }),
-  setPayment: (payment: Payment | null) => set({ payment }),
+  startCheckout: (draft: Draft, payment: Payment) => set({ draft, payment, completedReceiptId: null }),
+  cancelCheckout: () => set({ draft: null, payment: null, completedReceiptId: null }),
+  confirmCheckout(orderId: string, received: number, confirmations: number) {
+    if (state.payment?.id !== orderId) return false;
+    if (state.payment.status !== "confirmed") {
+      set({ payment: { ...state.payment, status: "confirmed", received, confirmations } });
+    }
+    return true;
+  },
+  finishCheckout(orderId: string, receipt: Receipt) {
+    // One notification and one storage write. A delayed response from an old
+    // checkout must never close a newer order.
+    if (state.payment?.id !== orderId) return;
+    set({
+      receipts: [receipt, ...state.receipts.filter(r => r.id !== receipt.id)],
+      completedReceiptId: receipt.id,
+      draft: null,
+      payment: null,
+    });
+  },
   patchPayment: (patch: Partial<Payment>) => state.payment && set({ payment: { ...state.payment, ...patch } }),
   addReceipt(r: Receipt) {
     set({ receipts: [r, ...state.receipts.filter((x) => x.id !== r.id)] });
@@ -114,6 +134,6 @@ export const actions = {
   },
   updateSettings: (patch: Partial<Settings>) => set({ settings: { ...state.settings, ...patch } }),
   clearAll() {
-    set({ receipts: [], settings: { memoAddress: "", showUsd: false }, draft: null, payment: null });
+    set({ receipts: [], settings: { memoAddress: "", showUsd: false }, draft: null, payment: null, completedReceiptId: null });
   },
 };

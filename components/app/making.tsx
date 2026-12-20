@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useCheckoutRedirect } from "@/lib/app/use-checkout-redirect";
+import { receiptHref } from "@/lib/app/story";
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
 import { api, ApiError, type OrderState } from "@/lib/app/api";
@@ -12,41 +13,32 @@ import { Btn, Card, PageTitle, Stepper } from "./ui";
 
 /** Shows the backend working through the four steps, then opens the finished receipt. */
 export function Making() {
-  const router = useRouter();
-  const hydrated = useApp((s) => s.hydrated);
+  const destination = useCheckoutRedirect("making");
   const draft = useApp((s) => s.draft);
   const pay = useApp((s) => s.payment);
   const [order, setOrder] = useState<OrderState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = useRef(false);
-  const finished = useRef(false);
-
-  useEffect(() => {
-    if (!finished.current && hydrated && (!draft || !pay)) router.replace("/check");
-  }, [hydrated, draft, pay, router]);
 
   const orderId = pay?.id;
   const token = pay?.token;
   useEffect(() => {
-    if (!orderId || !token) return;
+    if (!orderId || !token || destination) return;
     let live = true;
     const poll = async () => {
-      if (busy.current || finished.current) return;
+      if (busy.current) return;
       busy.current = true;
       try {
         const o = await api.order(orderId, token);
         if (!live) return;
         setOrder(o);
         setProblem(null);
-        if (o.stage === "done" && o.receipt && !finished.current) {
+        if (o.status === "confirmed" && o.receipt) {
           const { seq, access_key, owner_token } = o.receipt;
           const r = await api.receipt(seq, access_key);
           if (!live) return;
-          finished.current = true;
-          actions.addReceipt({ ...r, accessKey: access_key, ownerToken: owner_token, published: draft?.publish ?? r.published, pendingNotary: o.receipt.pending_notary ?? r.pendingNotary });
-          actions.setDraft(null);
-          actions.setPayment(null);
-          router.replace(`/receipts/${seq}-${access_key}`);
+          if (r.id !== seq) throw new Error("Receipt ID mismatch");
+          actions.finishCheckout(orderId, { ...r, accessKey: access_key, ownerToken: owner_token, pendingNotary: r.pendingNotary ?? o.receipt.pending_notary });
         }
       } catch (e) {
         if (live) setProblem(e instanceof ApiError ? e.message : "Lost the connection. Trying again.");
@@ -56,11 +48,20 @@ export function Making() {
     };
     void poll();
     const t = setInterval(poll, 2500);
+    window.addEventListener("focus", poll);
     return () => {
       live = false;
       clearInterval(t);
+      window.removeEventListener("focus", poll);
     };
-  }, [orderId, token, draft?.publish, router]);
+  }, [orderId, token, destination]);
+
+  if (!pay || destination) return (
+    <div className="mx-auto max-w-[720px] py-16 text-center">
+      <p role="status" className="text-sm text-mute">{destination ? "Opening your result…" : "Checking your order…"}</p>
+      {destination && <Btn className="mt-4" href={destination}>Continue</Btn>}
+    </div>
+  );
 
   const failed = order?.status === "failed";
   const step = order?.stage ? Math.max(0, MAKING_STEPS.findIndex((s) => s.key === order.stage)) : 0;
@@ -109,22 +110,10 @@ export function Making() {
         </ol>
 
         {problem && <p className="mt-4 text-[12px] text-warn">{problem}</p>}
-        {delayed && order?.receipt && (
+        {order?.status === "confirmed" && order.receipt && (
           <div className="mt-4 rounded-2xl bg-surface-2 p-4">
-            <p className="text-[13px] leading-relaxed text-mute">You can see the result now. It shows as “notarizing” until the ledger write lands.</p>
-            <Btn
-              className="mt-4"
-              onClick={() => {
-                const r = order.receipt!;
-                finished.current = true;
-                void api.receipt(r.seq, r.access_key).then((rec) => {
-                  actions.addReceipt({ ...rec, accessKey: r.access_key, ownerToken: r.owner_token, pendingNotary: true });
-                  actions.setDraft(null);
-                  actions.setPayment(null);
-                  router.replace(`/receipts/${r.seq}-${r.access_key}`);
-                });
-              }}
-            >
+            <p className="text-[13px] leading-relaxed text-mute">Receipt #{order.receipt.seq} is ready. No further payment is needed.</p>
+            <Btn className="mt-4" href={receiptHref({ id: order.receipt.seq, accessKey: order.receipt.access_key })}>
               See result now
             </Btn>
           </div>

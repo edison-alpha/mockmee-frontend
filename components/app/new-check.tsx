@@ -13,6 +13,7 @@ import { api, ApiError } from "@/lib/app/api";
 import { parseLink, type Mode } from "@/lib/app/check";
 import { dayLong, dayTime, usd } from "@/lib/app/format";
 import { actions, paymentFrom, useApp } from "@/lib/app/store";
+import { receiptHref } from "@/lib/app/story";
 import { useApi } from "@/lib/app/use-api";
 import type { Coin, ParseResult, Parsed } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,8 @@ function toIso(v: string): string | null {
 
 export function NewCheck() {
   const router = useRouter();
+  const pending = useApp(s => s.payment);
+  const last = useApp(s => s.receipts.find(r => r.id === s.completedReceiptId) ?? s.receipts[0]);
   const memoAddress = useApp((s) => s.settings.memoAddress);
   const showUsd = useApp((s) => s.settings.showUsd);
   const [mode, setMode] = useState<Mode>("link");
@@ -57,6 +60,38 @@ export function NewCheck() {
   const postLink = parseLink(link);
   const linkOk = postLink != null;
   const linkBad = touched && link.trim().length > 0 && !linkOk;
+
+  // Wallets can return to /check instead of the original payment tab.
+  // Only resume a confirmed order while the new form is untouched.
+  useEffect(() => {
+    if (!pending || phase !== "idle" || paying || link || text || shot || mode !== "link") return;
+    let live = true;
+    let busy = false;
+    async function resume() {
+      if (!pending || busy) return;
+      busy = true;
+      try {
+        const order = await api.order(pending.id, pending.token);
+        if (!live || order.status !== "confirmed") return;
+        if (actions.confirmCheckout(pending.id, Number(order.received_zec), order.confirmations)) {
+          router.replace("/check/making");
+        }
+      } catch {
+        // The resume button still opens the payment screen with retry details.
+      } finally {
+        busy = false;
+      }
+    }
+    void resume();
+    window.addEventListener("focus", resume);
+    const timer = pending.status !== "expired" && pending.expiresAt > Date.now()
+      ? window.setInterval(resume, 5000) : undefined;
+    return () => {
+      live = false;
+      window.removeEventListener("focus", resume);
+      window.clearInterval(timer);
+    };
+  }, [pending, phase, paying, link, text, shot, mode, router]);
 
   async function run(m: Mode, input: string) {
     setPayError(null);
@@ -154,8 +189,7 @@ export function NewCheck() {
         publish,
         return_address: memoAddress || null,
       }) : await api.createOrder({ evidence: evidence! });
-      actions.setDraft(parsed ? { parsed, readId, edited, memoAddress, publish } : { kind: "evidence", publish: false });
-      actions.setPayment(paymentFrom(order));
+      actions.startCheckout(parsed ? { parsed, readId, edited, memoAddress, publish } : { kind: "evidence", publish: false }, paymentFrom(order));
       router.push("/check/pay");
     } catch (e) {
       if (e instanceof ApiError && e.unavailable) setPhase("down");
@@ -175,7 +209,11 @@ export function NewCheck() {
 
   return (
     <div>
-      <PageTitle title="New check" sub="Check a token’s current price or review a ZEC price prediction from X." />
+      <PageTitle title="New check" sub="Check a token’s current price or review a ZEC price prediction from X."
+        action={pending ? <Btn size="sm" href={pending.status === "confirmed" ? "/check/making" : "/check/pay"}>
+          {pending.status === "confirmed" ? "Open result" : "Resume payment"}
+        </Btn> : last ? <Btn size="sm" variant="secondary" href={receiptHref(last)}>View receipt #{last.id}</Btn> : undefined}
+      />
       <div className={`mt-8 grid items-start gap-6 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]`}>
         <Card className="min-w-0 p-6 sm:p-7">
           {/* step 1 */}
