@@ -42,6 +42,8 @@ export type Receipt = {
   block: number;
   writtenAt: string;
   seed: number;
+  /** True while the ledger write has not finished. */
+  pendingNotary?: boolean;
 };
 
 export type Parsed = {

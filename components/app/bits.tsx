@@ -10,14 +10,15 @@ const TILES = [
   { bg: "from-[#ff9a3c] to-[#ff5a5a]", glyph: "trend" },
 ] as const;
 
-export function tileFor(name: string) {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return TILES[h % TILES.length];
+export function tileFor(name: string, index?: number) {
+  if (index != null) return TILES[index % TILES.length];
+  let h = 5381;
+  for (const c of name) h = (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0;
+  return TILES[((h ^ (h >>> 11)) >>> 0) % TILES.length];
 }
 
-export function CallerAvatar({ name, size = 40, className }: { name: string; size?: number; className?: string }) {
-  const t = tileFor(name);
+export function CallerAvatar({ name, size = 40, className, index }: { name: string; size?: number; className?: string; index?: number }) {
+  const t = tileFor(name, index);
   return (
     <span className={cn("grid shrink-0 place-items-center bg-gradient-to-br", t.bg, className)} style={{ width: size, height: size, borderRadius: size * 0.24 }} aria-hidden>
       <svg viewBox="0 0 40 40" width={size * 0.6} height={size * 0.6} fill="none" stroke="#fff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
@@ -46,16 +47,12 @@ export function CallerAvatar({ name, size = 40, className }: { name: string; siz
 
 export function CoinMark({ symbol, kind, size = 40 }: { symbol: string; kind: "native" | "meme"; size?: number }) {
   if (symbol === "ZEC") {
-    return (
-      <span className="grid shrink-0 place-items-center rounded-full bg-[#f4b728]" style={{ width: size, height: size }} aria-hidden>
-        <svg viewBox="0 0 24 24" width={size * 0.62} height={size * 0.62} fill="none" stroke="#1a1204" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M7 5.5h10L7 18.5h10M12 3v2.5M12 18.5V21" />
-        </svg>
-      </span>
-    );
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src="/landing/zec.svg" alt="" width={size} height={size} className="shrink-0 rounded-full" style={{ width: size, height: size }} />;
   }
+  const hue = [...symbol].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
   return (
-    <span className={cn("grid shrink-0 place-items-center rounded-full font-bold text-[#041314]", kind === "meme" ? "bg-gradient-to-br from-[#3dd68c] to-[#17a3a5]" : "bg-surface-3")} style={{ width: size, height: size, fontSize: size * 0.42 }} aria-hidden>
+    <span className={cn("grid shrink-0 place-items-center rounded-full font-bold text-white", kind === "native" && "bg-surface-3")} style={{ width: size, height: size, fontSize: size * 0.4, background: kind === "meme" ? `linear-gradient(135deg, hsl(${hue} 75% 55%), hsl(${(hue + 50) % 360} 80% 42%))` : undefined }} aria-hidden>
       {symbol.slice(0, 1)}
     </span>
   );
@@ -98,5 +95,26 @@ export function QrCode({ value, className }: { value: string; className?: string
       {eye(N - 7, 0)}
       {eye(0, N - 7)}
     </svg>
+  );
+}
+
+/* ---------- X-style verified badge ---------- */
+
+export function VerifiedBadge({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} role="img" aria-label="Verified on X" className={cn("inline-block shrink-0 align-[-0.15em]", className)}>
+      <title>Verified on X</title>
+      <path fill="#1d9bf0" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z" />
+    </svg>
+  );
+}
+
+/** @handle with the verified badge after it when the account is verified. */
+export function Handle({ name, verified, className, badgeSize = 15 }: { name: string; verified?: boolean; className?: string; badgeSize?: number }) {
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-1", className)}>
+      <span className="truncate">@{name}</span>
+      {verified && <VerifiedBadge size={badgeSize} />}
+    </span>
   );
 }

@@ -67,7 +67,7 @@ export function IconBtn({ label, className, children, ...rest }: { label: string
 
 export function Card({ className, children, ...rest }: ComponentProps<"div">) {
   return (
-    <div className={cn("rounded-[22px] bg-surface ring-1 ring-inset ring-white/[0.05]", className)} {...rest}>
+    <div className={cn("rounded-[22px] bg-surface", className)} {...rest}>
       {children}
     </div>
   );
@@ -166,7 +166,7 @@ export function TextArea({ label, className, ...rest }: { label?: string } & Com
           {label}
         </label>
       )}
-      <textarea id={id} spellCheck={false} className="min-h-[96px] w-full resize-y rounded-[14px] bg-surface-2 px-4 py-3 text-[15px] leading-relaxed text-ink outline-none ring-1 ring-inset ring-white/[0.04] placeholder:text-dim focus:bg-surface focus:ring-2 focus:ring-white" {...rest} />
+      <textarea id={id} spellCheck={false} className="min-h-[96px] w-full resize-y rounded-[14px] bg-surface-2 px-4 py-3 text-[15px] leading-relaxed text-ink outline-none placeholder:text-dim focus:bg-surface focus:ring-2 focus:ring-white" {...rest} />
     </div>
   );
 }
@@ -188,7 +188,7 @@ export function Segmented<T extends string>({
 }) {
   const id = useId();
   return (
-    <div role="tablist" aria-label={label} className={cn("inline-flex items-center gap-1 rounded-full bg-surface-2 p-1 ring-1 ring-inset ring-white/[0.05]", className)}>
+    <div role="tablist" aria-label={label} className={cn("inline-flex items-center gap-1 rounded-full bg-surface-2 p-1", className)}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -289,7 +289,7 @@ export function Modal({ open, onClose, title, children, label }: { open: boolean
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={SPRING_PRESS}
-            className="relative w-full max-w-[480px] rounded-[26px] bg-surface p-6 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] outline-none ring-1 ring-inset ring-white/10"
+            className="relative w-full max-w-[480px] rounded-[26px] bg-surface p-6 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] outline-none"
           >
             {title && <h2 className="font-display text-[24px] font-bold tracking-[-0.02em] text-white">{title}</h2>}
             {children}
@@ -321,7 +321,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-8">
         <AnimatePresence>
           {items.map((t) => (
-            <m.div key={t.id} layout initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} transition={SPRING_PRESS} className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-[14px] text-ink shadow-[0_16px_40px_-12px_rgba(0,0,0,0.8)] ring-1 ring-inset ring-white/10">
+            <m.div key={t.id} layout initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }} transition={SPRING_PRESS} className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-[14px] text-ink shadow-[0_16px_40px_-12px_rgba(0,0,0,0.8)]">
               {t.icon ?? <CircleCheck size={18} className={t.tone === "bad" ? "text-down" : t.tone === "warn" ? "text-warn" : t.tone === "info" ? "text-info" : "text-up"} />}
               {t.text}
               <button aria-label="Dismiss" onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))} className="ml-1 text-dim hover:text-ink">
