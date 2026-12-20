@@ -30,7 +30,7 @@ export default function Start() {
         <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-mute">
           <li className="inline-flex items-center gap-2">
             <Coins size={15} className="text-dim" />
-            0.02 ZEC per check
+            0.02 TAZ per check (Zcash testnet)
           </li>
           <li className="inline-flex items-center gap-2">
             <Smartphone size={15} className="text-dim" />

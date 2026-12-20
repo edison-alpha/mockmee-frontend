@@ -1,4 +1,5 @@
 import type { Receipt } from "./types";
+import { ZEC_DAILY } from "./real-data";
 
 /** Small seeded PRNG so every chart draws the same line on every visit. */
 export function rng(seed: number) {
@@ -16,60 +17,54 @@ export type Point = { t: number; p: number };
 export type Series = { points: Point[]; callIndex: number; peakIndex: number; lowIndex: number; endIndex: number };
 
 const DAY = 86_400_000;
-const smooth = (x: number) => x * x * (3 - 2 * x);
+
+const dayOf = (iso: string) => iso.slice(0, 10);
 
 /**
- * Stand-in for the CoinGecko one-minute candles. The line passes through the numbers on the receipt
- * (call, peak, low, now) with seeded noise in between, so the chart always agrees with the text.
+ * Real ZEC/USD path from the daily candles in real-data.ts: from 14 days before the call to the deadline.
+ * The call day shows the open (the call price), the best and worst days show their high and low, and the last point
+ * is the close at the deadline, so the chart agrees with the receipt.
  */
-export function buildSeries(r: Receipt, n = 220): Series {
-  const rand = rng(r.seed);
-  const call = new Date(r.postedAt).getTime();
-  const end = new Date(r.deadline).getTime();
-  const start = call - 3 * DAY;
-  const stop = Math.min(end, call + 7 * DAY);
-  const pre = 0.28; // share of the chart before the call
-  const span = stop - start;
-  const long = r.direction === "long";
-  // Where the best and worst moments land after the call.
-  const peakAt = pre + (1 - pre) * (long ? 0.14 : 0.5);
-  const lowAt = pre + (1 - pre) * (long ? 0.8 : 0.16);
-  const keys: [number, number][] = [
-    [0, r.callPrice * (1 - 0.02 + rand() * 0.02)],
-    [pre, r.callPrice],
-  ];
-  const marks: [number, number][] = [
-    [peakAt, r.peak],
-    [lowAt, r.low],
-  ].sort((a, b) => a[0] - b[0]) as [number, number][];
-  keys.push(...marks, [1, r.now]);
+export function buildSeries(r: Receipt, _n = 0): Series {
+  const from = new Date(new Date(r.postedAt).getTime() - 14 * DAY).toISOString().slice(0, 10);
+  const to = dayOf(r.deadline);
+  const rows = ZEC_DAILY.filter(([d]) => d >= from && d <= to);
+  if (r.coin.symbol !== "ZEC" || rows.length < 3) return fallbackSeries(r);
+  const callDay = dayOf(r.postedAt);
+  const points: Point[] = rows.map(([d, , , , c]) => ({ t: Date.parse(`${d}T12:00:00Z`), p: c }));
+  const idx = (d: string) => Math.max(0, rows.findIndex(([x]) => x === d));
+  const callIndex = idx(callDay);
+  points[callIndex] = { t: new Date(r.postedAt).getTime(), p: r.callPrice };
+  let peakIndex = callIndex;
+  let lowIndex = callIndex;
+  rows.forEach(([d, , h, l], i) => {
+    if (i < callIndex) return;
+    if (Math.abs(h - r.peak) < 1e-9 && i !== callIndex) peakIndex = i;
+    if (Math.abs(l - r.low) < 1e-9 && i !== callIndex) lowIndex = i;
+  });
+  if (peakIndex !== callIndex) points[peakIndex] = { ...points[peakIndex], p: r.peak };
+  if (lowIndex !== callIndex && lowIndex !== peakIndex) points[lowIndex] = { ...points[lowIndex], p: r.low };
+  const endIndex = points.length - 1;
+  points[endIndex] = { ...points[endIndex], p: r.now };
+  return { points, callIndex, peakIndex, lowIndex, endIndex };
+}
 
-  const points: Point[] = [];
-  let peakIndex = 0;
-  let lowIndex = 0;
-  let callIndex = 0;
-  for (let i = 0; i < n; i++) {
-    const x = i / (n - 1);
-    let k = 0;
-    while (k < keys.length - 2 && x > keys[k + 1][0]) k++;
-    const [x0, y0] = keys[k];
-    const [x1, y1] = keys[k + 1];
-    const f = smooth(Math.min(1, Math.max(0, (x - x0) / (x1 - x0 || 1))));
-    const base = y0 + (y1 - y0) * f;
-    const near = Math.min(Math.abs(x - peakAt), Math.abs(x - lowAt), Math.abs(x - pre), 1 - x);
-    const damp = Math.min(1, near * 14); // keep the key points exact
-    const noise = (rand() - 0.5) * r.callPrice * 0.018 * damp * (x < pre ? 1.4 : 0.8);
-    points.push({ t: start + span * x, p: Math.max(base + noise, r.callPrice * 0.01) });
-  }
-  // Snap the anchors so tooltips match the receipt exactly.
-  callIndex = Math.round(pre * (n - 1));
-  peakIndex = Math.round(peakAt * (n - 1));
-  lowIndex = Math.round(lowAt * (n - 1));
-  points[callIndex].p = r.callPrice;
-  points[peakIndex].p = r.peak;
-  points[lowIndex].p = r.low;
-  points[n - 1].p = r.now;
-  return { points, callIndex, peakIndex, lowIndex, endIndex: n - 1 };
+/** Real daily closes around a receipt, for list sparklines. */
+export function sparkFor(r: Receipt): number[] {
+  return buildSeries(r).points.map((p) => p.p);
+}
+
+/** Straight path through the receipt's own numbers when there are no candles for it (never invented noise). */
+function fallbackSeries(r: Receipt): Series {
+  const t0 = new Date(r.postedAt).getTime();
+  const t1 = new Date(r.deadline).getTime();
+  const points: Point[] = [
+    { t: t0, p: r.callPrice },
+    { t: t0 + (t1 - t0) / 3, p: r.peak },
+    { t: t0 + ((t1 - t0) * 2) / 3, p: r.low },
+    { t: t1, p: r.now },
+  ];
+  return { points, callIndex: 0, peakIndex: 1, lowIndex: 2, endIndex: 3 };
 }
 
 /** Tiny trend line for list rows and cards. */

@@ -44,6 +44,8 @@ export type Receipt = {
   seed: number;
   /** True while the ledger write has not finished. */
   pendingNotary?: boolean;
+  /** Link to the original public post, when we have it. */
+  sourceUrl?: string;
   /** Listed on Explore and in the caller report card. Anything but `true` is private: still in the ledger, only reachable by its link. */
   published?: boolean;
 };
@@ -64,6 +66,7 @@ export type ParseResult =
   | { status: "found"; parsed: Parsed }
   | { status: "ambiguous"; parsed: Parsed; options: { coin: Coin; note: string; volume: string }[] }
   | { status: "none"; caller: string; text: string }
+  | { status: "unpriced"; caller: string; text: string; coin: Coin; reason: string }
   | { status: "invalid" }
   | { status: "unreadable" };
 

@@ -14,7 +14,7 @@ type State = {
   nextId: number;
 };
 
-const KEY = "mockme.v1";
+const KEY = "mockme.v2";
 
 const initial: State = {
   hydrated: false,
