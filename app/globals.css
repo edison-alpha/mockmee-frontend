@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-logo: var(--font-logo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-space-mono), ui-monospace, monospace;
+
+  --color-bg: #0a0a0a;
+  --color-bg-deep: #050505;
+  --color-bg-card: #0c0c0c;
+  --color-line: #1f1f1f;
+  --color-line-2: #2a2a2a;
+  --color-chip: #1b1b1b;
+  --color-ink: #f2f2f2;
+  --color-ink-2: #e6e6e6;
+  --color-mute: #8c8c8c;
+  --color-mute-2: #a6a6a6;
+  --color-dim: #6e6e6e;
+  --color-faint: #5e5e5e;
+  --color-bad: #ff8a7a;
+  --color-good: #3ddc84;
+  --color-info: #7fa2ff;
+
+  /* app surfaces */
+  --color-surface: #111111;
+  --color-surface-2: #181818;
+  --color-surface-3: #202020;
+  --color-teal: #17a3a5;
+  --color-teal-deep: #0e7c7e;
+  --color-up: #3dd68c;
+  --color-down: #ff5f5f;
+  --color-warn: #f5b942;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-bg);
+}
+
+body {
+  zoom: var(--page-zoom, 1);
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* DM Sans display type: the Figma file sets optical size 14 on every heading. */
+.font-display {
+  font-variation-settings: "opsz" 14;
+  font-weight: 500;
+}
+
+::selection {
+  background: rgb(255 255 255 / 0.9);
+  color: #0a0a0a;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+  }
+}
+
+/* Liquid glass for the navigation: a light frosted fill, strong blur, a lit top rim and a soft drop shadow. */
+.glass-nav {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.14));
+  -webkit-backdrop-filter: blur(20px) saturate(1.7);
+  backdrop-filter: blur(20px) saturate(1.7);
+  border: 0;
+  box-shadow: 0 10px 32px -12px rgb(0 40 40 / 0.4);
+}
+.glass-nav-menu {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0.2));
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  border: 0;
+  box-shadow: 0 22px 50px -16px rgb(0 40 40 / 0.5);
+}
+
+/* Hero: pixel clouds drift slowly so the still image feels alive. */
+@keyframes mm-drift {
+  from { transform: translate3d(-1.2%, 0, 0) scale(1.06); }
+  to   { transform: translate3d(1.2%, 0, 0) scale(1.06); }
+}
+.mm-drift {
+  animation: mm-drift 24s ease-in-out infinite alternate;
+}
+
+/* Live dot beside eyebrows. */
+@keyframes mm-ping {
+  0%   { transform: scale(1);   opacity: 0.55; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+.mm-ping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--color-good);
+  animation: mm-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Announcement strip: the arrow nudges right on hover. */
+.mm-arrow {
+  display: inline-block;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+a:hover > .mm-arrow,
+button:hover > .mm-arrow,
+.group:hover .mm-arrow {
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-drift,
+  .mm-ping::after {
+    animation: none;
+  }
+}
+
+/* App: soft surfaces, no borders. */
+.app-scroll { scrollbar-width: thin; scrollbar-color: #2a2a2a transparent; }
+@keyframes mm-spin { to { transform: rotate(360deg); } }
+.mm-spin { animation: mm-spin 0.9s linear infinite; }
+@keyframes mm-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.mm-skeleton {
+  background: linear-gradient(90deg, #181818 25%, #232323 50%, #181818 75%);
+  background-size: 200% 100%;
+  animation: mm-shimmer 1.6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .mm-spin, .mm-skeleton { animation: none; } }
