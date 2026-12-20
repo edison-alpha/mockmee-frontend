@@ -1,0 +1,224 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Image as ImageIcon, Info, ShieldCheck, Share2, TrendingDown, Type, Wallet } from "lucide-react";
+import { findReceipt, useApp } from "@/lib/app/store";
+import { hashShort, mult, postedLong } from "@/lib/app/format";
+import { headline, hundred, inShort, shareLink, shareText } from "@/lib/app/story";
+import type { Receipt } from "@/lib/app/types";
+import { cn } from "@/lib/utils";
+import { CallerAvatar, CoinMark } from "./bits";
+import { ChartLegend, MiniChart } from "./chart";
+import { NotFound } from "./states";
+import { Btn, Card, Chip, Modal, Row, useToast } from "./ui";
+
+export function useReceipt() {
+  const params = useParams<{ id: string }>();
+  const mine = useApp((s) => s.receipts);
+  const hydrated = useApp((s) => s.hydrated);
+  const id = Number(params.id);
+  const receipt = Number.isFinite(id) ? findReceipt(id, mine) : undefined;
+  return { receipt, hydrated, isMine: !!receipt && mine.some((r) => r.id === receipt.id) };
+}
+
+function save(name: string, body: string, type: string) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ReceiptView() {
+  const { receipt: r, hydrated, isMine } = useReceipt();
+  const toast = useToast();
+  const [share, setShare] = useState(false);
+  if (!r) return hydrated ? <NotFound /> : null;
+
+  const meme = r.coin.kind === "meme";
+  const verdictTone = r.verdict === "called" ? "text-up" : "text-down";
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href={isMine ? "/receipts" : "/explore"} className="inline-flex items-center gap-2 text-[14px] text-mute transition-colors hover:text-ink phone:hidden">
+          <ArrowLeft size={16} />
+          {isMine ? "My receipts" : "Explore"}
+        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Btn size="sm" variant="secondary" href={`/verify?id=${r.id}`} icon={<ShieldCheck size={15} />}>
+            Verify
+          </Btn>
+          <Btn
+            size="sm"
+            variant="secondary"
+            icon={<Download size={15} />}
+            onClick={() => {
+              save(`mockme-receipt-${r.id}.json`, JSON.stringify({ app: "mockme", version: 1, receipts: [r] }, null, 2), "application/json");
+              toast({ text: "Receipt saved to your downloads" });
+            }}
+          >
+            Download
+          </Btn>
+          <Btn size="sm" icon={<Share2 size={15} />} onClick={() => setShare(true)}>
+            Share
+          </Btn>
+        </div>
+      </div>
+
+      <div className="mt-6 grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
+        <Card className="p-6 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <CallerAvatar name={r.caller} size={40} className="!rounded-full" />
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-semibold text-white">@{r.caller}</p>
+                <p className="text-[12px] text-mute">{postedLong(r.postedAt)}</p>
+              </div>
+            </div>
+            {r.pendingNotary ? <Chip tone="warn">Notarizing</Chip> : <Chip tone="ok" icon={<ShieldCheck size={12} />}>Notarized</Chip>}
+          </div>
+
+          <p className="mt-6 font-display text-[clamp(1.7rem,3vw,2.5rem)] font-bold leading-[1.15] tracking-[-0.025em] text-white">“{r.text}”</p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className={cn("font-display text-[clamp(3.5rem,7vw,5.5rem)] font-bold leading-none tracking-[-0.045em]", "text-white")}>{mult(r.result)}</span>
+            <div>
+              <Chip tone={r.verdict === "called" ? "ok" : "bad"} icon={r.verdict === "called" ? <Check size={12} /> : <TrendingDown size={12} />}>
+                {headline(r)}
+              </Chip>
+              <p className={cn("mt-2 text-[13px]", "text-mute")}>{hundred(r)}</p>
+            </div>
+          </div>
+
+          <MiniChart receipt={r} className="mt-6" />
+          <div className="mt-4">
+            <ChartLegend receipt={r} />
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 p-4">
+            <p className="flex min-w-0 flex-1 gap-3 text-[14px] leading-relaxed text-ink-2">
+              <Info size={16} className="mt-0.5 shrink-0 text-dim" />
+              <span>
+                <b className="font-semibold text-white">In short:</b> {inShort(r)}
+              </span>
+            </p>
+            <Btn size="sm" variant="secondary" href={`/receipts/${r.id}/chart`} icon={<ChartLine size={15} />}>
+              See full chart
+            </Btn>
+          </div>
+        </Card>
+
+        <div className="grid gap-5">
+          <Card className="px-6 py-3">
+            <div className="divide-y divide-white/[0.05]">
+              {meme ? (
+                <>
+                  <Row label="Meme coin">
+                    <span className="inline-flex items-center gap-2">
+                      <CoinMark symbol={r.coin.symbol} kind="meme" size={18} />${r.coin.symbol} · {r.coin.pair}
+                    </span>
+                  </Row>
+                  <Row label="Where it trades">{r.coin.venue}</Row>
+                  <Row label="Contract" mono>
+                    {r.coin.contract}
+                  </Row>
+                </>
+              ) : (
+                <Row label="Coin">
+                  ${r.coin.symbol} · {r.coin.name}
+                </Row>
+              )}
+              <Row label="Direction">{r.direction === "long" ? "Long" : "Short"}</Row>
+              <Row label="Target">{meme ? `${r.targetLabel.replace(" from the call", "")} by ${new Date(r.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : `${r.targetLabel} by ${new Date(r.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`}</Row>
+              <Row label="Lowest after call">{meme ? `${r.low.toFixed(6)} ZEC` : `$${r.low.toFixed(2)}`}</Row>
+              <Row label="Deadline result">
+                <span className={verdictTone}>{r.verdict === "called" ? (r.hitAt ? `Target reached ${new Date(r.hitAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : "Target reached") : "Target not reached"}</span>
+              </Row>
+            </div>
+          </Card>
+
+          <Card className="p-6">
+            <p className="flex items-center gap-2.5 text-[15px] font-semibold text-white">
+              <ShieldCheck size={17} className="text-up" />
+              Notarized on Zcash
+            </p>
+            <div className="mt-2 divide-y divide-white/[0.04] text-[13px]">
+              <Row label="Ledger entry" mono>
+                #{r.id}
+              </Row>
+              <Row label="Receipt hash" mono>
+                {hashShort(r.hash)}
+              </Row>
+              <Row label="Previous hash" mono>
+                {hashShort(r.prevHash)}
+              </Row>
+              <Row label="Transaction" mono>
+                {hashShort(r.tx)}
+              </Row>
+            </div>
+            <Link href={`/ledger?entry=${r.id}`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-ink-2 transition-colors hover:text-white">
+              View on ledger <ArrowUpRight size={14} />
+            </Link>
+          </Card>
+
+          <div className="flex items-center gap-3 rounded-2xl bg-surface px-5 py-4 text-[14px] text-ink-2">
+            <Wallet size={17} className="text-up" />
+            {r.pendingNotary ? "Memo is sent once the ledger write lands" : "Memo sent to your wallet"}
+          </div>
+        </div>
+      </div>
+
+      <p className="mt-6 text-[12px] text-dim">Price data by CoinGecko. Not financial advice. mockme shows what happened, not what will.</p>
+      <ShareModal r={r} open={share} onClose={() => setShare(false)} />
+    </div>
+  );
+}
+
+function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: () => void }) {
+  const toast = useToast();
+  const link = shareLink(r);
+  const copy = async (text: string, msg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {}
+    toast({ text: msg });
+  };
+  const svg = () =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#0a0a0a"/><text x="80" y="130" fill="#a6a6a6" font-family="sans-serif" font-size="30">@${r.caller} called $${r.coin.symbol} to ${r.targetLabel}</text><text x="80" y="340" fill="#fff" font-family="sans-serif" font-weight="700" font-size="190">${r.result.toFixed(2)}x</text><text x="80" y="420" fill="${r.verdict === "called" ? "#3dd68c" : "#ff5f5f"}" font-family="sans-serif" font-size="40">${r.verdict === "called" ? "Called it" : "Missed"}</text><text x="80" y="560" fill="#6e6e6e" font-family="sans-serif" font-size="28">mockme · Ledger #${r.id} · ${link}</text></svg>`;
+  return (
+    <Modal open={open} onClose={onClose} title="Share this receipt">
+      <div className="mt-5 rounded-2xl bg-surface-2 p-4">
+        <Chip tone="ok" icon={<ShieldCheck size={12} />}>
+          Notarized
+        </Chip>
+        <p className="mt-3 text-[13px] text-mute">
+          @{r.caller} called ${r.coin.symbol} to {r.targetLabel}
+        </p>
+        <p className="mt-1 font-display text-[44px] font-bold leading-none tracking-[-0.04em] text-white">{mult(r.result)}</p>
+        <p className="mt-3 text-[12px] text-dim">Ledger #{r.id}</p>
+      </div>
+      <div className="mt-4 flex items-center gap-2 rounded-[14px] bg-surface-2 py-1.5 pl-4 pr-1.5">
+        <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{link}</code>
+        <Btn size="sm" variant="secondary" onClick={() => copy(`https://${link}`, "Link copied")}>
+          Copy
+        </Btn>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <Btn variant="secondary" size="sm" icon={<ImageIcon size={14} />} onClick={() => (save(`mockme-receipt-${r.id}.svg`, svg(), "image/svg+xml"), toast({ text: "Image saved" }))}>
+          Image
+        </Btn>
+        <Btn variant="secondary" size="sm" icon={<Type size={14} />} onClick={() => copy(shareText(r), "Text copied")}>
+          Text
+        </Btn>
+        <Btn variant="secondary" size="sm" icon={<Clipboard size={14} />} onClick={() => window.open(`https://x.com/intent/post?text=${encodeURIComponent(`${shareText(r)} https://${link}`)}`, "_blank", "noopener")}>
+          Post to X
+        </Btn>
+      </div>
+      <p className="mt-4 text-[12px] leading-relaxed text-dim">The link shows only this receipt. It holds no wallet details and no personal data.</p>
+    </Modal>
+  );
+}

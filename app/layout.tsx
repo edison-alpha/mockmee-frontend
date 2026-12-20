@@ -3,6 +3,7 @@ import { DM_Sans, Nunito, Space_Grotesk, Space_Mono } from "next/font/google";
 import { MotionRoot } from "@/components/motion-root";
 import { PageScale } from "@/components/page-scale";
 import { BOOT_SCRIPT } from "@/lib/page-zoom";
+import { RAIL_BOOT_SCRIPT } from "@/lib/app/rail";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import "./globals.css";
 
@@ -23,9 +24,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable} ${logo.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable} ${logo.variable} group/app`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: RAIL_BOOT_SCRIPT }} />
       </head>
       <body>
         <PageScale />

@@ -1,0 +1,542 @@
+"use client";
+
+import { AnimatePresence, m } from "motion/react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, CircleAlert, CircleCheck, Eye, ImageIcon, Info, Link2, Lock, Type, Upload } from "lucide-react";
+import { COINS } from "@/lib/app/data";
+import { dayLong, dayTime, usd } from "@/lib/app/format";
+import { createPayment, makeReceipt, parseLink, readPost, usdOf, type Mode } from "@/lib/app/mock";
+import { actions, useApp } from "@/lib/app/store";
+import type { Coin, ParseResult, Parsed } from "@/lib/app/types";
+import { cn } from "@/lib/utils";
+import { CoinMark } from "./bits";
+import { ReceiptCard } from "./receipt-card";
+import { ServiceUnavailable } from "./states";
+import { Btn, Card, Chip, Field, PageTitle, Segmented, Skeleton, TextArea } from "./ui";
+
+type Phase = "idle" | "reading" | "result" | "down";
+
+const SAMPLE_OCR = "$ZEC breaks $1,000 this week. Loaded my bag.";
+
+export function NewCheck() {
+  const router = useRouter();
+  const memoAddress = useApp((s) => s.settings.memoAddress);
+  const showUsd = useApp((s) => s.settings.showUsd);
+  const [mode, setMode] = useState<Mode>("link");
+  const [link, setLink] = useState("");
+  const [text, setText] = useState("");
+  const [shot, setShot] = useState<{ name: string; size: string } | null>(null);
+  const [postedAt, setPostedAt] = useState("2026-12-18 14:02");
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [result, setResult] = useState<ParseResult | null>(null);
+  const [parsed, setParsed] = useState<Parsed | null>(null);
+  const [edit, setEdit] = useState<null | "coin" | "direction" | "target" | "deadline">(null);
+  const [touched, setTouched] = useState(false);
+  const runId = useRef(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const linkOk = parseLink(link) != null;
+  const linkBad = touched && link.trim().length > 0 && !linkOk;
+
+  async function run(m: Mode, input: string) {
+    const id = ++runId.current;
+    setPhase("reading");
+    setResult(null);
+    setParsed(null);
+    setEdit(null);
+    if (/\bdown\b/i.test(input) && process.env.NODE_ENV !== "production") {
+      await new Promise((r) => setTimeout(r, 800));
+      if (id === runId.current) setPhase("down");
+      return;
+    }
+    const res = await readPost(m, input);
+    if (id !== runId.current) return;
+    setResult(res);
+    if (res.status === "found" || res.status === "ambiguous") setParsed(res.parsed);
+    setPhase("result");
+  }
+
+  // Pasting a valid link reads it right away, like the design: no extra button.
+  useEffect(() => {
+    if (mode !== "link") return;
+    if (!linkOk) {
+      runId.current++;
+      if (phase !== "idle") {
+        setPhase("idle");
+        setResult(null);
+        setParsed(null);
+      }
+      return;
+    }
+    const t = setTimeout(() => void run("link", link), 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link, mode]);
+
+  function switchMode(next: Mode) {
+    runId.current++;
+    setMode(next);
+    setPhase("idle");
+    setResult(null);
+    setParsed(null);
+    setEdit(null);
+  }
+
+  const draftReceipt = useMemo(() => (parsed ? makeReceipt({ parsed, memoAddress }, 9000) : null), [parsed, memoAddress]);
+
+  function pay() {
+    if (!parsed) return;
+    actions.setDraft({ parsed, memoAddress });
+    actions.setPayment(createPayment());
+    router.push("/check/pay");
+  }
+
+  if (phase === "down") return <ServiceUnavailable onRetry={() => void run(mode, mode === "link" ? link : text)} />;
+
+  const found = result?.status === "found" || result?.status === "ambiguous";
+  const canPay = result?.status === "found" && parsed;
+
+  return (
+    <div>
+      <PageTitle title="New check" sub="Paste one X post that calls ZEC or a meme coin paired with ZEC. We read it, you confirm, then you pay." />
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.35fr_1fr]">
+        <Card className="p-6 sm:p-7">
+          {/* step 1 */}
+          <StepHead n={1} title="Paste the post" done={phase === "result" && found} />
+          <Segmented
+            className="mt-5"
+            label="How to add the post"
+            value={mode}
+            onChange={switchMode}
+            options={[
+              { value: "link", label: "Link", icon: <Link2 size={14} /> },
+              { value: "text", label: "Text", icon: <Type size={14} /> },
+              { value: "shot", label: "Screenshot", icon: <ImageIcon size={14} /> },
+            ]}
+          />
+
+          {mode === "link" && (
+            <div className="mt-5">
+              <Field
+                label="Link to the X post"
+                placeholder="Paste a link to one X post"
+                icon={<Link2 size={16} />}
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                onBlur={() => setTouched(true)}
+                status={linkBad ? "error" : phase === "result" && result?.status === "unreadable" ? "error" : linkOk && phase === "result" ? "ok" : "idle"}
+                message={linkBad ? "This is not a link to one post" : phase === "result" && result?.status === "unreadable" ? "We could not open this post" : linkOk && phase === "result" && result?.status !== "unreadable" ? "Post found" : undefined}
+              />
+              {result?.status === "unreadable" ? (
+                <div className="mt-4 rounded-2xl bg-[#2e1313]/60 p-4">
+                  <p className="text-[14px] font-semibold text-white">The post may be deleted or private</p>
+                  <p className="mt-1 text-[13px] text-mute">Paste the text or a screenshot instead.</p>
+                  <div className="mt-3 flex gap-2">
+                    <Btn size="sm" variant="secondary" onClick={() => switchMode("text")}>
+                      Use text
+                    </Btn>
+                    <Btn size="sm" variant="secondary" onClick={() => switchMode("shot")}>
+                      Use screenshot
+                    </Btn>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => switchMode("shot")} className="mt-4 inline-flex items-start gap-2 text-left text-[13px] text-mute transition-colors hover:text-ink">
+                  <Info size={14} className="text-dim" />
+                  No link? Upload a screenshot of the post instead.
+                </button>
+              )}
+            </div>
+          )}
+
+          {mode === "text" && (
+            <div className="mt-5">
+              <TextArea label="Text of the post" placeholder="Paste the text of one X post" value={text} onChange={(e) => setText(e.target.value)} />
+              <Btn className="mt-4" disabled={!text.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("text", text)} iconRight={<ArrowRight size={16} />}>
+                Read the post
+              </Btn>
+            </div>
+          )}
+
+          {mode === "shot" && (
+            <div className="mt-5">
+              {!shot ? (
+                <button type="button" onClick={() => fileRef.current?.click()} className="flex h-36 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-surface-2 text-mute ring-1 ring-inset ring-dashed ring-white/15 transition-colors hover:bg-surface-3 hover:text-ink">
+                  <Upload size={22} />
+                  <span className="text-[14px] font-medium">Upload a screenshot of the post</span>
+                  <span className="text-[12px] text-dim">PNG or JPG. The text is read on this device.</span>
+                </button>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3">
+                    <span className="grid size-10 place-items-center rounded-xl bg-surface-3 text-mute-2">
+                      <ImageIcon size={18} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-medium text-white">{shot.name}</p>
+                      <p className="text-[12px] text-mute">{shot.size} · text read on this device</p>
+                    </div>
+                    <Btn size="sm" variant="ghost" onClick={() => setShot(null)}>
+                      Replace
+                    </Btn>
+                  </div>
+                  <TextArea label="Text we read, edit if wrong" value={text} onChange={(e) => setText(e.target.value)} />
+                  <Field label="Posted at (UTC)" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
+                  <Btn disabled={!text.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("shot", text)} iconRight={<ArrowRight size={16} />}>
+                    Read the post
+                  </Btn>
+                </div>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                aria-label="Screenshot file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  setShot({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB` });
+                  setText(SAMPLE_OCR);
+                }}
+              />
+            </div>
+          )}
+
+          <div className="my-7 h-px bg-white/[0.06]" />
+
+          {/* step 2 */}
+          <StepHead n={2} title="Check what we found" active={phase !== "idle"} badge={phase === "result" && result?.status === "found" ? <Chip tone="ok" icon={<CircleCheck size={12} />}>Found</Chip> : null} />
+          <div className="mt-5 min-h-[120px]">
+            <AnimatePresence mode="wait" initial={false}>
+              {phase === "idle" && (
+                <m.p key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-[14px] text-dim">
+                  We read the post as soon as you add it, then show the coin, direction, target and deadline here.
+                </m.p>
+              )}
+              {phase === "reading" && <Reading key="reading" />}
+              {phase === "result" && result && (
+                <m.div key="result" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                  {result.status === "invalid" && <Notice title="This is not a link to one post" body="Paste the full address of a single X post, like x.com/name/status/123…" />}
+                  {result.status === "unreadable" && <Notice title="We could not open this post" body="The post may be deleted or private. Use the text or a screenshot instead." />}
+                  {result.status === "none" && (
+                    <NoCall
+                      caller={result.caller}
+                      text={result.text}
+                      onTryZec={() => {
+                        const t = "$ZEC breaks $1,000 this week.";
+                        setMode("text");
+                        setText(t);
+                        void run("text", t);
+                      }}
+                      onAnother={() => {
+                        setLink("");
+                        setText("");
+                        setPhase("idle");
+                        setResult(null);
+                        setMode("link");
+                      }}
+                    />
+                  )}
+                  {result.status === "ambiguous" && parsed && (
+                    <Ambiguous
+                      result={result}
+                      onPick={(coin) => {
+                        setParsed({ ...result.parsed, coin: { ...coin, pair: coin.pair } });
+                        setResult({ status: "found", parsed: { ...result.parsed, coin } });
+                      }}
+                      onNeither={() => setResult({ status: "none", caller: result.parsed.caller, text: result.parsed.text })}
+                    />
+                  )}
+                  {result.status === "found" && parsed && <Found parsed={parsed} setParsed={setParsed} edit={edit} setEdit={setEdit} />}
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {canPay && (
+            <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
+              <div className="flex items-center justify-between rounded-2xl bg-surface-2 px-5 py-4 text-[14px]">
+                <span className="text-mute">You pay</span>
+                <span className="font-semibold text-white">
+                  0.02 ZEC <span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">about {usdOf(0.02)}</span>
+                </span>
+              </div>
+              <Btn size="lg" block className="mt-4" onClick={pay} iconRight={<ArrowRight size={16} />}>
+                Continue to payment
+              </Btn>
+              <p className="mt-4 flex items-center gap-2 text-[12px] text-dim">
+                <Lock size={13} />
+                You pay only after you confirm. No account, no email.
+              </p>
+            </m.div>
+          )}
+        </Card>
+
+        <aside aria-label="Receipt preview" className="lg:sticky lg:top-8">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold text-white">On your receipt</h2>
+            <Chip icon={<span className="size-1.5 rounded-full bg-dim" />}>Live preview</Chip>
+          </div>
+          {draftReceipt && found ? (
+            <ReceiptCard receipt={draftReceipt} mode="preview" />
+          ) : (
+            <PreviewSkeleton reading={phase === "reading"} />
+          )}
+          <p className="mt-4 text-[12px] leading-relaxed text-dim">Numbers here are a preview. The final ones come from the minute the post went up.</p>
+          {showUsd && parsed && <p className="mt-1 text-[12px] text-dim">Call price {parsed.coin.unit === "usd" ? usd(parsed.callPrice) : `${parsed.callPrice} ZEC`}</p>}
+        </aside>
+      </div>
+      {process.env.NODE_ENV !== "production" && (
+        <p className="mt-8 text-center text-[12px] text-faint">Demo inputs: add “deleted”, “nocall”, “two”, “zmoon” or “down” to a link to reach each state.</p>
+      )}
+    </div>
+  );
+}
+
+function StepHead({ n, title, done, active = true, badge }: { n: number; title: string; done?: boolean; active?: boolean; badge?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className={cn("grid size-7 place-items-center rounded-full text-[13px] font-bold", done || (active && n === 1) ? "bg-teal text-[#041314]" : active ? "bg-teal text-[#041314]" : "bg-surface-3 text-mute")}>{n}</span>
+      <h2 className={cn("font-display text-[20px] font-bold tracking-[-0.02em]", active ? "text-white" : "text-mute")}>{title}</h2>
+      {badge}
+    </div>
+  );
+}
+
+function Reading() {
+  return (
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} aria-live="polite">
+      <p className="text-[16px] font-semibold text-white">Reading the post</p>
+      <p className="mt-1 text-[13px] text-mute">Finding the token, direction, target and deadline.</p>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-[74px]" />
+        ))}
+      </div>
+      <p className="mt-4 flex items-center gap-2 text-[12px] text-dim">
+        <Eye size={13} />
+        Asking the AI, paid in ZEC through Overpay. Only the post text is sent.
+      </p>
+    </m.div>
+  );
+}
+
+function Notice({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="flex gap-3 rounded-2xl bg-[#2e1313]/60 p-4">
+      <CircleAlert size={18} className="mt-0.5 shrink-0 text-down" />
+      <div>
+        <p className="text-[14px] font-semibold text-white">{title}</p>
+        <p className="mt-1 text-[13px] text-mute">{body}</p>
+      </div>
+    </div>
+  );
+}
+
+function NoCall({ caller, text, onTryZec, onAnother }: { caller: string; text: string; onTryZec: () => void; onAnother: () => void }) {
+  return (
+    <div>
+      <h3 className="text-[18px] font-semibold text-white">No call found</h3>
+      <p className="mt-1 text-[14px] text-mute">This post doesn’t name a token we can price. We look for a ticker or contract address.</p>
+      <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px]">
+        <span className="min-w-0 truncate text-ink-2">“{text}”</span>
+        <span className="shrink-0 text-dim">@{caller}</span>
+      </div>
+      <div className="mt-5 flex flex-wrap gap-3">
+        <Btn variant="secondary" onClick={onTryZec}>
+          Try with ZEC
+        </Btn>
+        <Btn variant="ghost" onClick={onAnother}>
+          Check another post
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+function Ambiguous({ result, onPick, onNeither }: { result: Extract<ParseResult, { status: "ambiguous" }>; onPick: (c: Coin) => void; onNeither: () => void }) {
+  return (
+    <div>
+      <h3 className="text-[18px] font-semibold text-white">Which ZEC price did they mean?</h3>
+      <p className="mt-1 text-[14px] text-mute">Two tokens use this ticker. Pick one. We price the call from that market.</p>
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        {result.options.map((o) => (
+          <li key={o.coin.pair}>
+            <button type="button" onClick={() => onPick(o.coin)} className="flex w-full items-center gap-3 rounded-2xl bg-surface-2 p-4 text-left transition-[background-color,transform] hover:bg-surface-3 active:scale-[0.99]">
+              <CoinMark symbol="ZEC" kind="native" size={40} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold text-white">${o.coin.symbol} · Zcash</span>
+                <span className="block text-[12px] text-mute">
+                  {o.coin.pair} · {o.note}
+                </span>
+              </span>
+              <span className="text-right">
+                <span className="block text-[14px] font-semibold text-white">{o.volume}</span>
+                <span className="block text-[11px] text-dim">24h volume</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-[12px] text-dim">Volume at the time of the post. Price data by CoinGecko.</p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Btn onClick={() => onPick(result.options[0].coin)}>Use ZEC in USD</Btn>
+        <Btn variant="ghost" onClick={onNeither}>
+          Neither
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+type EditKey = "coin" | "direction" | "target" | "deadline";
+
+function Found({ parsed, setParsed, edit, setEdit }: { parsed: Parsed; setParsed: (p: Parsed) => void; edit: EditKey | null; setEdit: (e: EditKey | null) => void }) {
+  const meme = parsed.coin.kind === "meme";
+  return (
+    <div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Cell label="Coin" editing={edit === "coin"} onEdit={() => setEdit(edit === "coin" ? null : "coin")} editor={
+          <Pick
+            value={parsed.coin.symbol}
+            options={[
+              { value: "ZEC", label: "ZEC · Zcash" },
+              { value: "ZMOON", label: "ZMOON · meme coin" },
+            ]}
+            onChange={(v) => {
+              const coin = v === "ZEC" ? COINS.ZEC : COINS.ZMOON;
+              setParsed({ ...parsed, coin, callPrice: v === "ZEC" ? 512.4 : 0.000412 });
+              setEdit(null);
+            }}
+          />
+        }>
+          {meme ? `${parsed.coin.symbol} · meme coin` : `${parsed.coin.symbol} · ${parsed.coin.name}`}
+        </Cell>
+        <Cell label="Direction" editing={edit === "direction"} onEdit={() => setEdit(edit === "direction" ? null : "direction")} editor={
+          <Pick
+            value={parsed.direction}
+            options={[
+              { value: "long", label: "Long, price goes up" },
+              { value: "short", label: "Short, price goes down" },
+            ]}
+            onChange={(v) => {
+              setParsed({ ...parsed, direction: v as "long" | "short" });
+              setEdit(null);
+            }}
+          />
+        }>
+          {parsed.direction === "long" ? "Long, price goes up" : "Short, price goes down"}
+        </Cell>
+        <Cell label="Target" editing={edit === "target"} onEdit={() => setEdit(edit === "target" ? null : "target")} editor={
+          <input
+            autoFocus
+            aria-label="Target"
+            defaultValue={parsed.targetLabel}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                const v = e.currentTarget.value.trim();
+                const n = Number(v.replace(/[^0-9.]/g, ""));
+                if (v && n > 0) setParsed({ ...parsed, targetLabel: v, targetMult: /x/i.test(v) || meme ? n : n / parsed.callPrice });
+                setEdit(null);
+              }
+              if (e.key === "Escape") setEdit(null);
+            }}
+            className="mt-1 h-9 w-full rounded-lg bg-surface px-3 text-[14px] text-white outline-none ring-1 ring-inset ring-white/20 focus:ring-2 focus:ring-white"
+          />
+        }>
+          {parsed.targetLabel}
+        </Cell>
+        <Cell label="Deadline" editing={edit === "deadline"} onEdit={() => setEdit(edit === "deadline" ? null : "deadline")} editor={
+          <input
+            autoFocus
+            type="date"
+            aria-label="Deadline"
+            defaultValue={parsed.deadline.slice(0, 10)}
+            min={parsed.postedAt.slice(0, 10)}
+            onChange={(e) => e.target.value && setParsed({ ...parsed, deadline: new Date(`${e.target.value}T${parsed.deadline.slice(11, 19)}Z`).toISOString() })}
+            onBlur={() => setEdit(null)}
+            className="mt-1 h-9 w-full rounded-lg bg-surface px-3 text-[14px] text-white outline-none ring-1 ring-inset ring-white/20 [color-scheme:dark] focus:ring-2 focus:ring-white"
+          />
+        }>
+          {dayLong(parsed.deadline)}
+        </Cell>
+      </div>
+
+      {meme && (
+        <>
+          <dl className="mt-3 divide-y divide-white/[0.05] rounded-2xl bg-surface-2 px-4 text-[13px]">
+            {[
+              ["Where it trades", parsed.coin.venue],
+              ["Contract", parsed.coin.contract],
+              ["Bonding curve", parsed.coin.curve],
+              ["Market cap at the post", parsed.coin.marketCap],
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-4 py-3">
+                <dt className="text-mute">{k}</dt>
+                <dd className={cn("text-right text-ink", k === "Contract" && "font-mono")}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 flex gap-2 text-[12px] leading-relaxed text-warn">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            Meme coins move fast and trade thin. We price the call from the first trade after the post, so the call price can be rough.
+          </p>
+        </>
+      )}
+      <p className="mt-3 text-[12px] text-dim">
+        Read from the post at {dayTime(parsed.postedAt)} UTC. All times UTC. {meme ? "" : `Call price ${usd(parsed.callPrice)}.`}
+      </p>
+    </div>
+  );
+}
+
+function Cell({ label, children, onEdit, editing, editor }: { label: string; children: React.ReactNode; onEdit: () => void; editing: boolean; editor: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
+      <div className="flex items-center justify-between text-[12px] text-mute">
+        {label}
+        <button type="button" onClick={onEdit} className="rounded px-1 text-ink-2 transition-colors hover:text-white">
+          {editing ? "Done" : "Edit"}
+        </button>
+      </div>
+      {editing ? editor : <p className="mt-1.5 text-[15px] font-semibold text-white">{children}</p>}
+    </div>
+  );
+}
+
+function Pick({ value, options, onChange }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
+  return (
+    <div className="mt-2 grid gap-1">
+      {options.map((o) => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)} className={cn("rounded-lg px-3 py-2 text-left text-[13px] transition-colors", value === o.value ? "bg-white/10 text-white" : "text-ink-2 hover:bg-white/[0.06]")}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PreviewSkeleton({ reading }: { reading: boolean }) {
+  return (
+    <div className="rounded-[26px] bg-surface p-6" aria-hidden>
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-9 rounded-full" />
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-2.5 w-20" />
+        </div>
+      </div>
+      <Skeleton className="mt-6 h-6 w-4/5" />
+      <Skeleton className="mt-3 h-14 w-40" />
+      <Skeleton className="mt-6 h-28 w-full" />
+      <div className="mt-4 grid grid-cols-3 gap-2.5">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-16" />
+        ))}
+      </div>
+      {!reading && <p className="mt-5 text-center text-[13px] text-dim">Your receipt shows up here once the post is read.</p>}
+    </div>
+  );
+}

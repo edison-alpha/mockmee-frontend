@@ -2,7 +2,8 @@ import { ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { dayTimeUtc, hashShort, mult } from "@/lib/app/format";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
-import { MiniChart, price } from "./chart";
+import { MiniChart } from "./chart";
+import { price } from "@/lib/app/price-label";
 import { StatTile, Chip } from "./ui";
 
 export function VerdictChip({ verdict, className }: { verdict: "called" | "missed"; className?: string }) {
@@ -21,7 +22,7 @@ export function VerdictChip({ verdict, className }: { verdict: "called" | "misse
 export function ReceiptCard({ receipt, mode = "notarized", className }: { receipt: Receipt; mode?: "notarized" | "preview"; className?: string }) {
   const peakX = receipt.direction === "long" ? receipt.peak / receipt.callPrice : receipt.callPrice / receipt.low;
   return (
-    <div className={cn("rounded-[26px] bg-surface p-6 ring-1 ring-inset ring-white/[0.06]", className)}>
+    <div className={cn("rounded-[26px] bg-surface p-6", className)}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="size-9 shrink-0 rounded-full bg-surface-3" aria-hidden />

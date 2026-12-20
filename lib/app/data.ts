@@ -25,6 +25,8 @@ export const COINS = {
     curve: "38% filled, not graduated",
     marketCap: "$31.4K",
   },
+  ZPEPE: { symbol: "ZPEPE", name: "ZPEPE", kind: "meme", pair: "ZPEPE/ZEC", unit: "zec", venue: "four.meme, paired with ZEC", contract: "0x3be2…71af", curve: "62% filled, not graduated", marketCap: "$58.2K" },
+  ZCAT: { symbol: "ZCAT", name: "ZCAT", kind: "meme", pair: "ZCAT/ZEC", unit: "zec", venue: "four.meme, paired with ZEC", contract: "0x90c4…2d18", curve: "Graduated", marketCap: "$412K" },
 } as const satisfies Record<string, Coin>;
 
 export const CALL_PRICE_ZEC_USD = 512.4;
@@ -112,11 +114,28 @@ export const SEED_RECEIPTS: Receipt[] = [
   build({ id: 4120, caller: "alpha_kid", posted: "2026-11-22T21:30:00Z", text: "$SHIELD 5x by Friday.", coin: "SHIELD", target: "5x by Friday", mult: 5, call: 0.00021, peak: 0.00027, low: 0.00006, now: 0.000071, verdict: "missed" }),
   build({ id: 4119, caller: "chain_nina", posted: "2026-11-18T13:20:00Z", text: "ZEC to $650. Zcash is the quiet winner.", coin: "ZEC", target: "$650", mult: 1.3, call: 500.0, peak: 705.0, low: 492.0, now: 705.0, verdict: "called", hitAt: "2026-11-23T09:00:00Z" }),
   build({ id: 4118, caller: "memeking", posted: "2026-11-10T19:10:00Z", text: "$ZMOON 2x easy.", coin: "ZMOON", target: "2x from the call", mult: 2, call: 0.00031, peak: 0.00036, low: 0.00012, now: 0.00014, verdict: "missed" }),
+  build({ id: 4117, caller: "zcash_daily", posted: "2026-12-16T09:30:00Z", text: "ZEC to $560. Shielded pool keeps growing.", coin: "ZEC", target: "$560", mult: 1.12, call: 500.0, peak: 571.0, low: 494.0, now: 566.0, verdict: "called", hitAt: "2026-12-17T20:00:00Z" }),
+  build({ id: 4116, caller: "orchard_ape", posted: "2026-12-15T17:12:00Z", text: "$ZPEPE 4x by the weekend. Not financial advice.", coin: "ZPEPE", target: "4x from the call", mult: 4, call: 0.00018, peak: 0.00061, low: 0.00011, now: 0.00052, verdict: "called", hitAt: "2026-12-16T22:40:00Z" }),
+  build({ id: 4115, caller: "shielded_sam", posted: "2026-12-14T12:05:00Z", text: "ZEC under $450 this week. Sell the news.", coin: "ZEC", dir: "short", target: "under $450", mult: 0.9, call: 500.0, peak: 524.0, low: 462.0, now: 489.0, verdict: "missed" }),
+  build({ id: 4114, caller: "halo_hank", posted: "2026-12-12T20:44:00Z", text: "$ZEC reclaims $540 before Monday.", coin: "ZEC", target: "$540", mult: 1.08, call: 500.0, peak: 548.0, low: 497.0, now: 541.0, verdict: "called", hitAt: "2026-12-13T08:10:00Z" }),
+  build({ id: 4113, caller: "nina_charts", posted: "2026-12-11T10:00:00Z", text: "ZEC $700 by year end. Chart says so.", coin: "ZEC", target: "$700", mult: 1.4, call: 500.0, peak: 566.0, low: 481.0, now: 501.0, verdict: "missed" }),
+  build({ id: 4112, caller: "pool_party", posted: "2026-12-10T15:20:00Z", text: "$ZCAT 2x easy, already graduated.", coin: "ZCAT", target: "2x from the call", mult: 2, call: 0.0021, peak: 0.0049, low: 0.0019, now: 0.0044, verdict: "called", hitAt: "2026-12-11T05:00:00Z" }),
+  build({ id: 4111, caller: "sapling_sue", posted: "2026-12-08T08:15:00Z", text: "ZEC to $620 on the next leg.", coin: "ZEC", target: "$620", mult: 1.24, call: 500.0, peak: 603.0, low: 491.0, now: 598.0, verdict: "missed" }),
+  build({ id: 4110, caller: "moon_dev", posted: "2026-12-06T19:30:00Z", text: "$ZMOON 5x this week, I am all in.", coin: "ZMOON", target: "5x from the call", mult: 5, call: 0.00026, peak: 0.00094, low: 0.00022, now: 0.00071, verdict: "missed" }),
+  build({ id: 4109, caller: "zk_whale", posted: "2026-12-05T13:00:00Z", text: "ZEC $580 before the 10th.", coin: "ZEC", target: "$580", mult: 1.16, call: 500.0, peak: 590.0, low: 498.0, now: 584.0, verdict: "called", hitAt: "2026-12-08T11:30:00Z" }),
+  build({ id: 4108, caller: "chain_nina", posted: "2026-12-04T09:45:00Z", text: "ZEC drops under $480 by Friday.", coin: "ZEC", dir: "short", target: "under $480", mult: 0.96, call: 500.0, peak: 511.0, low: 474.0, now: 482.0, verdict: "called", hitAt: "2026-12-06T07:20:00Z" }),
+  build({ id: 4107, caller: "memeking", posted: "2026-12-03T22:10:00Z", text: "$ZPEPE 3x tonight.", coin: "ZPEPE", target: "3x from the call", mult: 3, call: 0.00022, peak: 0.00041, low: 0.00009, now: 0.00012, verdict: "missed" }),
+  build({ id: 4106, caller: "sat_trader", posted: "2026-12-01T06:55:00Z", text: "$ZEC to $520, then a pullback.", coin: "ZEC", target: "$520", mult: 1.04, call: 500.0, peak: 530.0, low: 488.0, now: 521.0, verdict: "called", hitAt: "2026-12-02T10:00:00Z" }),
+  build({ id: 4105, caller: "orchard_ape", posted: "2026-11-27T11:11:00Z", text: "ZEC $480 floor. Not going lower.", coin: "ZEC", target: "$480", mult: 0.96, call: 500.0, peak: 512.0, low: 471.0, now: 488.0, verdict: "called", hitAt: "2026-11-28T09:00:00Z" }),
+  build({ id: 4104, caller: "halo_hank", posted: "2026-11-25T16:40:00Z", text: "$ZCAT 3x on the Zcash narrative.", coin: "ZCAT", target: "3x from the call", mult: 3, call: 0.0014, peak: 0.0023, low: 0.0011, now: 0.0016, verdict: "missed" }),
 ];
 
 export const MY_SEED_IDS = [4127, 4126, 4125, 4124, 4123, 4122];
 
 export const LEDGER_VIEWING_KEY = "zxviews1q0duytgcqqqqpqre26wkl45gvwwwd706g0zl9ctqqtue2u7cer2mqegunuulq2luhq";
+
+export const VERIFIED = new Set(["moon_dev", "chart_lady", "zk_whale", "chain_nina", "zcash_daily", "sat_trader", "nina_charts", "pool_party"]);
+export const isVerified = (caller: string) => VERIFIED.has(caller);
 
 export const TOP_CALLERS = ["moon_dev", "chart_lady", "zk_whale", "example_caller", "alpha_kid"];
 

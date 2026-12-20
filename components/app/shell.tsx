@@ -1,29 +1,23 @@
 "use client";
 
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useMotionValueEvent, useScroll } from "motion/react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BookOpen, Compass, CirclePlus, Layers, MessageSquareText, PanelLeft, Search, ShieldCheck, SlidersHorizontal, Upload, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Plus, Search, SlidersHorizontal, PanelLeft, WifiOff } from "lucide-react";
 import { Logo, LogoMark } from "@/components/logo";
 import { SEED_RECEIPTS } from "@/lib/app/data";
+import { BOTTOM_NAV, NAV, RESTORE_ITEM, SETTINGS_ITEM, isActive, type NavItem } from "@/lib/app/nav";
+import { RAIL_KEY, markRailCollapsed } from "@/lib/app/rail";
 import { hydrate, useApp } from "@/lib/app/store";
-import { SPRING_LAYOUT } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 import { CallerAvatar } from "./bits";
-import { Modal, ToastProvider, useToast } from "./ui";
 import { Offline } from "./states";
+import { Btn, Modal, ToastProvider, useToast } from "./ui";
 
-const NAV = [
-  { href: "/explore", label: "Explore", Icon: Compass, phone: true },
-  { href: "/check", label: "New check", Icon: CirclePlus, phone: true },
-  { href: "/report", label: "Report card", Icon: Layers, phone: false },
-  { href: "/verify", label: "Verify", Icon: ShieldCheck, phone: true },
-  { href: "/ledger", label: "Ledger", Icon: BookOpen, phone: false },
-  { href: "/receipts", label: "My receipts", Icon: MessageSquareText, phone: true },
-] as const;
-
-const SIDEBAR_KEY = "mockme.sidebar";
+/** Phone tab screens that show the app header. Deeper pages get a back bar instead. */
+const PHONE_ROOTS = ["/explore", "/check", "/verify", "/ledger", "/receipts", "/report", "/settings", "/restore", "/start"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -33,9 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     hydrate();
-    try {
-      setCollapsed(window.localStorage.getItem(SIDEBAR_KEY) === "collapsed");
-    } catch {}
+    setCollapsed(document.documentElement.hasAttribute("data-collapsed"));
     const on = () => setOnline(true);
     const off = () => setOnline(false);
     setOnline(navigator.onLine);
@@ -44,11 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setSearchOpen(true);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
         e.preventDefault();
         setSearchOpen(true);
       }
@@ -63,142 +51,231 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function toggle() {
     const next = !collapsed;
+    document.documentElement.removeAttribute("data-peek");
     setCollapsed(next);
+    markRailCollapsed(next);
     try {
-      window.localStorage.setItem(SIDEBAR_KEY, next ? "collapsed" : "open");
+      window.localStorage.setItem(RAIL_KEY, next ? "1" : "0");
     } catch {}
   }
 
-  const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   // Saved receipts, settings and recovery keep working with no network. Everything else needs it.
-  const needsNetwork = !["/receipts", "/settings", "/restore", "/offline"].some(active);
+  const needsNetwork = !["/receipts", "/settings", "/restore", "/offline"].some((p) => isActive(pathname, { href: p }));
 
   return (
     <ToastProvider>
-      <div className="relative isolate min-h-dvh bg-bg text-ink md:grid md:transition-[grid-template-columns] md:duration-300" style={{ gridTemplateColumns: undefined }}>
-        <div className={cn("md:grid md:min-h-dvh", collapsed ? "md:grid-cols-[88px_1fr]" : "md:grid-cols-[264px_1fr]", "md:transition-[grid-template-columns] md:duration-300")}>
-          <aside className="sticky top-0 hidden h-dvh p-3 md:block">
-            <div className="flex h-full flex-col overflow-hidden rounded-[24px] bg-[#0e0e0e] px-3 py-5 ring-1 ring-inset ring-white/[0.05]">
-              <div className={cn("flex items-center justify-between gap-2 pl-2", collapsed && "justify-center pl-0")}>
-                {!collapsed && (
-                  <Link href="/" aria-label="mockme home">
-                    <Logo size={26} />
-                  </Link>
-                )}
-                <button type="button" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} className="group/t relative grid size-9 shrink-0 place-items-center rounded-full text-mute transition-colors hover:bg-white/10 hover:text-ink">
-                  {collapsed ? (
-                    <>
-                      <LogoMark size={26} className="transition-opacity group-hover/t:opacity-0 group-focus-visible/t:opacity-0" />
-                      <PanelLeft size={18} className="absolute opacity-0 transition-opacity group-hover/t:opacity-100 group-focus-visible/t:opacity-100" />
-                    </>
-                  ) : (
-                    <PanelLeft size={18} />
-                  )}
-                </button>
-              </div>
-
-              <button type="button" onClick={() => setSearchOpen(true)} title="Search receipts" className={cn("mt-5 flex h-10 items-center gap-2 rounded-full bg-surface-2 px-3 text-[13px] text-mute ring-1 ring-inset ring-white/[0.08] transition-colors hover:text-ink", collapsed && "justify-center px-0")}>
-                <Search size={16} />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 text-left">Search receipts</span>
-                    <kbd className="grid h-5 min-w-5 place-items-center rounded bg-surface-3 px-1 font-mono text-[11px] text-mute-2">/</kbd>
-                  </>
-                )}
-              </button>
-
-              <nav aria-label="Primary" className="mt-5 grid gap-1">
-                {NAV.map(({ href, label, Icon }) => (
-                  <SideLink key={href} href={href} current={active(href)} collapsed={collapsed} icon={<Icon size={18} strokeWidth={1.7} />}>
-                    {label}
-                  </SideLink>
-                ))}
-              </nav>
-
-              <div className="mt-auto grid gap-1">
-                <div className={cn("flex h-9 items-center gap-2.5 px-3 text-[13px] text-ink-2", collapsed && "justify-center px-0")} title="Zcash mainnet">
-                  <span className="size-2 rounded-full bg-up shadow-[0_0_0_3px_rgb(61_214_140/0.2)]" />
-                  {!collapsed && "Zcash mainnet"}
-                </div>
-                <SideLink href="/settings" current={active("/settings")} collapsed={collapsed} icon={<SlidersHorizontal size={18} strokeWidth={1.7} />}>
-                  Settings
-                </SideLink>
-                <SideLink href="/restore" current={active("/restore")} collapsed={collapsed} icon={<Upload size={18} strokeWidth={1.7} />}>
-                  Bring back receipts
-                </SideLink>
-              </div>
+      <div className="min-h-dvh bg-bg text-ink">
+        <Sidebar collapsed={collapsed} onToggle={toggle} />
+        <div className="ml-55 min-h-dvh transition-[margin] duration-200 desk:group-data-[collapsed]/app:ml-16 phone:ml-0">
+          <Topbar onSearch={() => setSearchOpen(true)} />
+          {!online && (
+            <div role="status" className="mx-auto mt-2 flex w-fit items-center gap-2 rounded-full bg-[#2d2410] px-4 py-2 text-[13px] text-warn">
+              <WifiOff size={14} />
+              You are offline. We will reconnect by ourselves.
             </div>
-          </aside>
-
-          <div className="flex min-w-0 flex-col">
-            <MobileTop />
-            {!online && (
-              <div role="status" className="mx-auto mt-3 flex w-fit items-center gap-2 rounded-full bg-[#2d2410] px-4 py-2 text-[13px] text-warn">
-                <WifiOff size={14} />
-                You are offline. We will reconnect by ourselves.
-              </div>
-            )}
-            <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pb-32 pt-6 sm:px-8 md:pb-24 md:pt-10">
-              <AnimatePresence mode="wait" initial={false}>
-                <m.div key={pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}>
-                  {!online && needsNetwork ? <Offline /> : children}
-                </m.div>
-              </AnimatePresence>
-            </main>
-          </div>
+          )}
+          <main id="view" tabIndex={-1} className="mx-auto max-w-[1240px] px-6 pb-30 pt-8 outline-none phone:px-4 phone:pt-4 phone:pb-[calc(120px+env(safe-area-inset-bottom))]">
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div key={pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}>
+                {!online && needsNetwork ? <Offline /> : children}
+              </m.div>
+            </AnimatePresence>
+          </main>
         </div>
-        <TabBar active={active} />
+        <BottomBar />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
-        <ShortcutHint />
       </div>
     </ToastProvider>
   );
 }
 
-function ShortcutHint() {
-  return null;
+/* ---------- sidebar (desktop and tablet) ---------- */
+
+const itemClass = cn(
+  "group/nv relative flex h-9 items-center gap-3 whitespace-nowrap rounded-[10px] px-2.5 text-[15px] font-medium text-ink-2 transition hover:bg-white/[0.06] hover:text-white active:scale-[.98]",
+  "aria-[current=page]:bg-white/[0.08] aria-[current=page]:font-semibold aria-[current=page]:text-white aria-[current=page]:*:first:text-teal",
+);
+
+/** Hover or focus label shown next to an icon when the rail is collapsed. */
+function Tip({ children }: { children: string }) {
+  return (
+    <span role="tooltip" className="pointer-events-none absolute left-13 top-1/2 z-50 hidden -translate-y-1/2 rounded-lg bg-surface-3 px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap text-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.8)] desk:rail:group-hover/nv:block desk:rail:group-focus-visible/nv:block">
+      {children}
+    </span>
+  );
 }
 
-function SideLink({ href, current, icon, collapsed, children }: { href: string; current: boolean; icon: ReactNode; collapsed: boolean; children: string }) {
+function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   return (
-    <Link href={href} title={children} aria-current={current ? "page" : undefined} className={cn("relative flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] font-medium transition-[color,transform] active:scale-[0.97]", collapsed && "justify-center px-0", current ? "text-white" : "text-ink-2 hover:bg-white/[0.05] hover:text-white")}>
-      {current && <m.span layoutId="app-side-active" transition={SPRING_LAYOUT} className="absolute inset-0 rounded-xl bg-white/[0.08]" aria-hidden />}
-      <span className="relative shrink-0">{icon}</span>
-      {!collapsed && <span className="relative whitespace-nowrap">{children}</span>}
+    <Link href={item.href} className={itemClass} aria-current={active ? "page" : undefined}>
+      <item.Icon size={20} active={active} />
+      <span className="transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">{item.label}</span>
+      <Tip>{item.tip ?? item.label}</Tip>
     </Link>
   );
 }
 
-function MobileTop() {
+function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const pathname = usePathname();
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-bg/80 px-4 backdrop-blur-xl md:hidden">
-      <Link href="/" aria-label="mockme home">
-        <Logo size={26} />
-      </Link>
-      <Link href="/settings" aria-label="Settings" className="grid size-10 place-items-center rounded-full bg-surface-2 text-ink-2">
-        <SlidersHorizontal size={18} strokeWidth={1.7} />
-      </Link>
-    </header>
+    <aside
+      aria-label="Main navigation"
+      onMouseEnter={() => {
+        const h = document.documentElement;
+        if (h.hasAttribute("data-collapsed")) h.setAttribute("data-peek", "");
+      }}
+      onMouseLeave={() => {
+        const h = document.documentElement;
+        h.removeAttribute("data-peek");
+      }}
+      className={cn(
+        "desk:group-data-[peek]/app:shadow-[24px_0_48px_-24px_rgba(0,0,0,0.9)]",
+        "fixed inset-y-0 left-0 z-40 flex w-55 flex-col gap-1.5 bg-bg px-3 pb-3.5 pt-4 transition-[width,box-shadow] duration-250 ease-[cubic-bezier(.4,0,.2,1)]",
+        "desk:rail:w-16",
+        "phone:hidden",
+      )}
+    >
+      <div className="relative mb-0.5 flex h-10 items-center justify-between pl-2 pr-1">
+        <Link href="/" aria-label="mockme home" className="relative flex h-8 items-center">
+          <span className="transition-opacity duration-200 desk:rail:opacity-0">
+            <Logo size={26} />
+          </span>
+          <span className="absolute -left-0.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity duration-200 desk:rail:opacity-100">
+            <LogoMark size={28} />
+          </span>
+        </Link>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
+          title={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
+          className="grid size-9 place-items-center rounded-lg text-mute transition-[opacity,background-color,color] duration-200 hover:bg-white/[0.08] hover:text-white desk:rail:pointer-events-none desk:rail:opacity-0"
+        >
+          <PanelLeft size={18} className={collapsed ? "-scale-x-100" : undefined} />
+        </button>
+      </div>
+
+      <nav className="flex flex-col gap-1">
+        {NAV.map((section) => (
+          <div key={section.title} className="flex flex-col gap-1">
+            <div className="h-8 overflow-hidden px-2.5 pt-3 text-xs font-medium whitespace-nowrap text-mute transition-[height,opacity] duration-200 desk:rail:h-3.5 desk:rail:opacity-0">{section.title}</div>
+            {section.items.map((item) => (
+              <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
+            ))}
+          </div>
+        ))}
+      </nav>
+
+      <div className="mt-auto flex flex-col gap-0.5">
+        <div className="flex items-center gap-2.5 px-2.5 pb-1.5 text-[12px] whitespace-nowrap text-mute transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">
+          <Image src="/landing/zec.svg" alt="" width={20} height={20} className="size-5 rounded-full" unoptimized />
+          Zcash mainnet
+        </div>
+        <p className="px-2.5 pb-2 text-[11.5px] leading-snug whitespace-nowrap text-dim transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">Price data by CoinGecko</p>
+        <NavLink item={SETTINGS_ITEM} active={isActive(pathname, SETTINGS_ITEM)} />
+        <NavLink item={RESTORE_ITEM} active={isActive(pathname, RESTORE_ITEM)} />
+      </div>
+    </aside>
   );
 }
 
-function TabBar({ active }: { active: (href: string) => boolean }) {
-  const tabs = NAV.filter((n) => n.phone);
-  const index = tabs.findIndex((t) => active(t.href));
+/* ---------- top bar ---------- */
+
+/** True while the person scrolls down, so the bar can slide away. Scrolling up or stopping brings it back. */
+function useHideOnScroll(): boolean {
+  const { scrollY } = useScroll();
+  const [hidden, setHidden] = useState(false);
+  const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useMotionValueEvent(scrollY, "change", (y) => {
+    const prev = scrollY.getPrevious() ?? 0;
+    clearTimeout(idle.current);
+    if (y < 80 || y < prev) return setHidden(false);
+    if (y > prev + 4) setHidden(true);
+    idle.current = setTimeout(() => setHidden(false), 350);
+  });
+  return hidden;
+}
+
+function Topbar({ onSearch }: { onSearch: () => void }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const hidden = useHideOnScroll();
+  const root = PHONE_ROOTS.includes(pathname);
+  const slide = cn("phone:transition-transform phone:duration-300 phone:ease-out", hidden && "phone:-translate-y-full");
   return (
-    <nav aria-label="Primary" className="fixed inset-x-4 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 md:hidden">
-      <div className="relative grid h-16 grid-cols-4 rounded-full bg-[#161616]/90 p-1 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.9)] ring-1 ring-inset ring-white/10 backdrop-blur-xl">
-        <m.span aria-hidden className="absolute inset-y-1 left-1 w-[calc((100%-8px)/4)] rounded-full bg-white/10" initial={false} animate={{ x: `${Math.max(0, index) * 100}%`, opacity: index < 0 ? 0 : 1 }} transition={{ type: "spring", stiffness: 380, damping: 28 }} />
-        {tabs.map(({ href, label, Icon }, i) => (
-          <Link key={href} href={href} aria-current={i === index ? "page" : undefined} className={cn("relative flex flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition-colors active:scale-95", i === index ? "text-white" : "text-mute")}>
-            <Icon size={22} strokeWidth={1.7} />
-            {label === "My receipts" ? "Receipts" : label}
+    <>
+      {!root && (
+        <div className={cn("hidden h-14 items-center bg-bg/80 px-4 backdrop-blur-md phone:sticky phone:top-0 phone:z-30 phone:flex phone:h-[calc(3.5rem+env(safe-area-inset-top))] phone:pt-[env(safe-area-inset-top)]", slide)}>
+          <button type="button" aria-label="Back" onClick={() => router.back()} className="grid size-10 place-items-center rounded-full bg-surface-3 text-white transition active:scale-95">
+            <ArrowLeft size={20} />
+          </button>
+        </div>
+      )}
+      <header className={cn("sticky top-0 z-30 grid h-16 grid-cols-[minmax(0,1fr)_minmax(0,360px)_minmax(0,1fr)] items-center gap-3 bg-bg px-6 phone:flex phone:h-[calc(4rem+env(safe-area-inset-top))] phone:gap-2 phone:bg-bg/80 phone:px-4 phone:pt-[env(safe-area-inset-top)] phone:backdrop-blur-md", !root && "phone:hidden", slide)}>
+        <div className="phone:hidden" />
+        <button type="button" onClick={onSearch} aria-label="Search receipts" className="flex h-10 items-center gap-2.5 rounded-xl bg-surface px-4 text-left text-[14px] text-mute ring-1 ring-inset ring-white/15 transition-colors hover:text-ink phone:hidden">
+          <Search size={16} />
+          <span className="flex-1">Search receipts, callers or pages</span>
+          <kbd className="grid h-5 min-w-5 place-items-center rounded bg-surface-3 px-1 font-mono text-[11px] text-mute-2">/</kbd>
+        </button>
+        <Link href="/" aria-label="mockme home" className="hidden phone:block">
+          <Logo size={24} />
+        </Link>
+        <div className="flex items-center justify-end gap-2 phone:flex-1">
+          <span className="hidden items-center gap-2 px-1 text-[13px] font-medium text-ink-2 min-[1000px]:inline-flex">
+            <Image src="/landing/zec.svg" alt="" width={24} height={24} className="size-6 rounded-full" unoptimized />
+            Zcash mainnet
+          </span>
+          {pathname !== "/check" && (
+            <Btn href="/check" size="sm" icon={<Plus size={15} strokeWidth={2.4} />} className="phone:hidden">
+              New check
+            </Btn>
+          )}
+          <button type="button" onClick={onSearch} aria-label="Search receipts" className="hidden size-10 place-items-center rounded-full bg-surface-2 text-ink-2 transition active:scale-95 phone:grid">
+            <Search size={18} />
+          </button>
+          <Link href="/settings" aria-label="Settings" className="hidden size-10 place-items-center rounded-full bg-surface-2 text-ink-2 transition active:scale-95 phone:grid">
+            <SlidersHorizontal size={18} />
           </Link>
-        ))}
-      </div>
+        </div>
+      </header>
+    </>
+  );
+}
+
+/* ---------- phone bottom bar ---------- */
+
+/** A floating glass capsule with a pill that slides under the current tab. The middle button is the raised "New check". */
+function BottomBar() {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="Main" className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-35 hidden items-center rounded-full bg-[#161616]/75 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-xl backdrop-saturate-150 phone:flex">
+      {BOTTOM_NAV.map((item) => {
+        const active = isActive(pathname, item);
+        if (item.raised)
+          return (
+            <Link key={item.href} href={item.href} aria-label={item.label} aria-current={active ? "page" : undefined} className="relative -mt-5 flex flex-1 flex-col items-center gap-1 px-1 pb-1 text-[11px] font-semibold text-white transition active:scale-95">
+              <span className="grid size-[54px] place-items-center rounded-full bg-teal text-[#041314] shadow-[0_10px_24px_-6px_rgba(23,163,165,0.7),0_0_0_5px_#0a0a0a]">
+                <Plus size={26} strokeWidth={2.4} />
+              </span>
+              {item.label}
+            </Link>
+          );
+        return (
+          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex flex-1 flex-col items-center rounded-full px-1 py-1.5 text-[11px] font-semibold transition-colors active:scale-95", active ? "text-teal" : "text-white")}>
+            {active && <m.span layoutId="bottom-tab-pill" className="absolute inset-0 rounded-full bg-white/10" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+            <span className="relative flex flex-col items-center gap-0.5">
+              <item.Icon size={24} active={active} />
+              {item.label}
+            </span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
+
+/* ---------- search ---------- */
 
 function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -220,7 +297,7 @@ function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void })
   }
   return (
     <Modal open={open} onClose={onClose} label="Search receipts">
-      <div className="flex items-center gap-3 rounded-2xl bg-surface-2 px-4 ring-1 ring-inset ring-white/[0.06] focus-within:ring-2 focus-within:ring-white">
+      <div className="flex items-center gap-3 rounded-2xl bg-surface-2 px-4 focus-within:ring-2 focus-within:ring-white">
         <Search size={18} className="text-mute" />
         <input
           autoFocus
