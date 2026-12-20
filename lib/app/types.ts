@@ -74,7 +74,7 @@ export type Parsed = {
 export type ParseResult =
   | { status: "found"; parsed: Parsed; readId: string; xVerified?: boolean }
   | { status: "ambiguous"; parsed: Parsed; readId: string; xVerified?: boolean; options: { coin: Coin; note: string; volume: string }[] }
-  | { status: "none"; caller: string; text: string }
+  | { status: "none"; caller: string; text: string; details?: { message: string; symbols?: string[]; contracts?: string[] } }
   | { status: "invalid" }
   | { status: "unreadable" };
 

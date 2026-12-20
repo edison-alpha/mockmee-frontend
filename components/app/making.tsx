@@ -39,9 +39,10 @@ export function Making() {
         setOrder(o);
         setProblem(null);
         if (o.stage === "done" && o.receipt && !finished.current) {
-          finished.current = true;
           const { seq, access_key, owner_token } = o.receipt;
           const r = await api.receipt(seq, access_key);
+          if (!live) return;
+          finished.current = true;
           actions.addReceipt({ ...r, accessKey: access_key, ownerToken: owner_token, published: draft?.publish ?? r.published, pendingNotary: o.receipt.pending_notary ?? r.pendingNotary });
           actions.setDraft(null);
           actions.setPayment(null);

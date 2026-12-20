@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type } from "lucide-react";
+import { PostText, TokenMention } from "./token-mention";
 import { api, ApiError } from "@/lib/app/api";
 import { actions, useApp } from "@/lib/app/store";
 import { useApi } from "@/lib/app/use-api";
 import { hashShort, mult, postedLong } from "@/lib/app/format";
-import { headline, hundred, inShort, shareLink, shareText } from "@/lib/app/story";
+import { headline, hundred, inShort, receiptHref, shareLink, shareText } from "@/lib/app/story";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
 import { CallerAvatar, CoinMark } from "./bits";
@@ -26,7 +27,7 @@ export function useReceipt() {
   const key = m?.[2];
   const local = mine.find((r) => r.id === seq);
   const remote = useApi(hydrated && m && !local ? `receipt:${seq}:${key ?? ""}` : null, () => api.receipt(seq, key));
-  const receipt = local ?? remote.data ?? undefined;
+  const receipt = local ?? (remote.data ? { ...remote.data, accessKey: key ?? remote.data.accessKey } : undefined);
   const gate = receipt || !hydrated || remote.loading ? null : remote.error?.code === "receipt_private" || remote.error?.status === 403 ? <PrivateReceipt /> : <NotFound />;
   return { receipt, gate, isMine: !!local };
 }
@@ -108,11 +109,11 @@ export function ReceiptView() {
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
               {isMine && (r.published ? <Chip icon={<Globe size={12} />}>Public</Chip> : <Chip icon={<Lock size={12} />}>Private</Chip>)}
-              {r.pendingNotary ? <Chip tone="warn">Notarizing</Chip> : <Chip tone="ok" icon={<ShieldCheck size={12} />}>Notarized</Chip>}
+              {r.tx ? <Chip tone="ok" icon={<ShieldCheck size={12} />}>Notarized</Chip> : r.pendingNotary ? <Chip tone="warn">Awaiting on-chain anchoring</Chip> : null}
             </div>
           </div>
 
-          <p className="mt-6 font-display text-[clamp(1.7rem,3vw,2.5rem)] font-bold leading-[1.15] tracking-[-0.025em] text-white">“{r.text}”</p>
+          <p className="mt-6 break-words font-display text-[clamp(1.7rem,3vw,2.5rem)] font-bold leading-[1.15] tracking-[-0.025em] text-white">“<PostText text={r.text} coin={r.coin} />”</p>
 
           <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className={cn("font-display text-[clamp(3.5rem,7vw,5.5rem)] font-bold leading-none tracking-[-0.045em]", "text-white")}>{mult(r.result)}</span>
@@ -136,7 +137,7 @@ export function ReceiptView() {
                 <b className="font-semibold text-white">In short:</b> {inShort(r)}
               </span>
             </p>
-            <Btn size="sm" variant="secondary" href={`/receipts/${r.id}/chart`} icon={<ChartLine size={15} />}>
+            <Btn size="sm" variant="secondary" href={receiptHref(r) + "/chart"} icon={<ChartLine size={15} />}>
               See full chart
             </Btn>
           </div>
@@ -159,7 +160,7 @@ export function ReceiptView() {
                 </>
               ) : (
                 <Row label="Coin">
-                  ${r.coin.symbol} · {r.coin.name}
+                  <TokenMention label={"$" + r.coin.symbol} contract={r.coin.contract} /> · {r.coin.name}
                 </Row>
               )}
               <Row label="Direction">{r.direction === "long" ? "Long" : "Short"}</Row>
@@ -195,10 +196,6 @@ export function ReceiptView() {
             </Link>
           </Card>
 
-          <div className="flex items-center gap-3 rounded-2xl bg-surface px-5 py-4 text-[14px] text-ink-2">
-            <Wallet size={17} className="text-up" />
-            {r.pendingNotary ? "Memo is sent once the ledger write lands" : "Memo sent to your wallet"}
-          </div>
         </div>
       </div>
 
@@ -210,12 +207,14 @@ export function ReceiptView() {
 
 function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: () => void }) {
   const toast = useToast();
-  const link = shareLink(r);
+  const link = open ? shareLink(r) : "";
   const copy = async (text: string, msg: string) => {
     try {
       await navigator.clipboard.writeText(text);
-    } catch {}
-    toast({ text: msg });
+      toast({ text: msg });
+    } catch {
+      toast({ text: "Could not copy to clipboard" });
+    }
   };
   const svg = () =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#0a0a0a"/><text x="80" y="130" fill="#a6a6a6" font-family="sans-serif" font-size="30">@${r.caller} called $${r.coin.symbol} to ${r.targetLabel}</text><text x="80" y="340" fill="#fff" font-family="sans-serif" font-weight="700" font-size="190">${r.result.toFixed(2)}x</text><text x="80" y="420" fill="${r.verdict === "called" ? "#3dd68c" : "#ff5f5f"}" font-family="sans-serif" font-size="40">${r.verdict === "called" ? "Called it" : "Missed"}</text><text x="80" y="560" fill="#6e6e6e" font-family="sans-serif" font-size="28">mockme · Ledger #${r.id} · ${link}</text></svg>`;
@@ -223,7 +222,7 @@ function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: 
     <Modal open={open} onClose={onClose} title="Share this receipt">
       <div className="mt-5 rounded-2xl bg-surface-2 p-4">
         <Chip tone="ok" icon={<ShieldCheck size={12} />}>
-          Notarized
+          {r.tx ? "Notarized" : "Signed receipt"}
         </Chip>
         <p className="mt-3 text-[13px] text-mute">
           @{r.caller} called ${r.coin.symbol} to {r.targetLabel}
@@ -233,7 +232,7 @@ function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: 
       </div>
       <div className="mt-4 flex items-center gap-2 rounded-[14px] bg-surface-2 py-1.5 pl-4 pr-1.5">
         <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{link}</code>
-        <Btn size="sm" variant="secondary" onClick={() => copy(`https://${link}`, "Link copied")}>
+        <Btn size="sm" variant="secondary" onClick={() => copy(link, "Link copied")}>
           Copy
         </Btn>
       </div>
@@ -244,11 +243,11 @@ function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: 
         <Btn variant="secondary" size="sm" icon={<Type size={14} />} onClick={() => copy(shareText(r), "Text copied")}>
           Text
         </Btn>
-        <Btn variant="secondary" size="sm" icon={<Clipboard size={14} />} onClick={() => window.open(`https://x.com/intent/post?text=${encodeURIComponent(`${shareText(r)} https://${link}`)}`, "_blank", "noopener")}>
+        <Btn variant="secondary" size="sm" icon={<Clipboard size={14} />} onClick={() => window.open(`https://x.com/intent/post?text=${encodeURIComponent(`${shareText(r)} ${link}`)}`, "_blank", "noopener")}>
           Post to X
         </Btn>
       </div>
-      <p className="mt-4 text-[12px] leading-relaxed text-dim">The link shows only this receipt. It holds no wallet details and no personal data.</p>
+      <p className="mt-4 text-[12px] leading-relaxed text-dim">Anyone with the link can open this receipt.</p>
     </Modal>
   );
 }
