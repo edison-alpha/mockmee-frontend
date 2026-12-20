@@ -46,3 +46,22 @@ export const RestoreIcon = make(
   "<g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path d=\"M2 9.2V14C2 17.7712 2 19.6569 3.17157 20.8284C4.34315 22 6.22876 22 10 22H14C17.7712 22 19.6569 22 20.8284 20.8284C22 19.6569 22 17.7712 22 14V12.4C22 10.16 22 9.04 21.56 8.18C21.18 7.43 20.57 6.82 19.82 6.44C18.96 6 17.84 6 15.6 6C15.01 6 14.72 6 14.45 5.92C14.21 5.86 13.99 5.74 13.79 5.59C13.57 5.42 13.39 5.19 13.04 4.72L12.08 3.44C11.61 2.81 11.37 2.5 11.06 2.3C10.95 2.24 10.84 2.18 10.72 2.14C10.38 2 9.98 2 9.2 2C6.2 2 4.7 2 3.65 2.76C3.31 3.01 3.01 3.31 2.76 3.65C2 4.7 2 6.2 2 9.2Z\"/><path d=\"M12 17V11\"/><path d=\"M9.7998 13.2L11.9998 11L14.1998 13.2\"/></g>",
   "<path fill=\"currentColor\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M2 9.2V14C2 17.7712 2 19.6569 3.17157 20.8284C4.34315 22 6.22876 22 10 22H14C17.7712 22 19.6569 22 20.8284 20.8284C22 19.6569 22 17.7712 22 14V12.4C22 10.16 22 9.04 21.56 8.18C21.18 7.43 20.57 6.82 19.82 6.44C18.96 6 17.84 6 15.6 6C15.01 6 14.72 6 14.45 5.92C14.21 5.86 13.99 5.74 13.79 5.59C13.57 5.42 13.39 5.19 13.04 4.72L12.08 3.44C11.61 2.81 11.37 2.5 11.06 2.3C10.95 2.24 10.84 2.18 10.72 2.14C10.38 2 9.98 2 9.2 2C6.2 2 4.7 2 3.65 2.76C3.31 3.01 3.01 3.31 2.76 3.65C2 4.7 2 6.2 2 9.2Z\"/><g fill=\"none\" stroke=\"#0a0a0a\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path d=\"M12 17V11\"/><path d=\"M9.7998 13.2L11.9998 11L14.1998 13.2\"/></g>",
 );
+
+/* TDesign doge (https://icon-sets.iconify.design/tdesign/, MIT): the classic meme coin face. */
+export function MemeIcon({ size = 18, className, ...rest }: Omit<P, "active">) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      aria-hidden="true"
+      className={cn("shrink-0", className)}
+      dangerouslySetInnerHTML={{
+        __html:
+          '<path stroke="currentColor" stroke-linecap="square" stroke-width="2" d="M22 12V2h-3.889l-1.458 1.885M2 12V2h3.333l1.945 1.885M22 12.588C22 17.786 17.523 22 12 22S2 17.786 2 12.588s4.477-9.412 10-9.412s10 4.214 10 9.412Z"/><path stroke="currentColor" stroke-linecap="square" stroke-width="2" d="M8 10v1m8-1v1m-.686 3.704c-1.057.72-2.509.405-3.313-1.204c-.804 1.609-2.256 1.924-3.313 1.204m5.228.596c-.38 1.026-1.176 2.7-1.915 2.7s-1.536-1.674-1.916-2.7"/>',
+      }}
+      {...rest}
+    />
+  );
+}

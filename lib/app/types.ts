@@ -44,6 +44,8 @@ export type Receipt = {
   seed: number;
   /** True while the ledger write has not finished. */
   pendingNotary?: boolean;
+  /** Listed on Explore and in the caller report card. Anything but `true` is private: still in the ledger, only reachable by its link. */
+  published?: boolean;
 };
 
 export type Parsed = {
@@ -81,6 +83,7 @@ export type Payment = {
 export type Draft = {
   parsed: Parsed;
   memoAddress: string;
+  publish?: boolean;
 };
 
 export type Settings = {

@@ -90,7 +90,7 @@ export function MyReceipts() {
                     <span className="block truncate text-[15px] font-semibold text-white">@{r.caller}</span>
                     <span className="block truncate text-[13px] text-mute">
                       ${r.coin.symbol} {r.direction === "short" ? "" : "to "}
-                      {r.targetLabel} · {dayShort(r.postedAt)}
+                      {r.targetLabel} · {dayShort(r.postedAt)} · {r.published ? "Public" : "Private"}
                     </span>
                   </span>
                 </span>

@@ -86,6 +86,10 @@ export const actions = {
     const ids = new Set(list.map((r) => r.id));
     set({ receipts: [...list, ...state.receipts.filter((x) => !ids.has(x.id))] });
   },
+  /** One way on purpose: a receipt that was already listed cannot be pulled back. */
+  publishReceipt(id: number) {
+    set({ receipts: state.receipts.map((r) => (r.id === id ? { ...r, published: true } : r)) });
+  },
   takeId() {
     const id = state.nextId;
     set({ nextId: id + 1 });

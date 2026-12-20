@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { CoinMark } from "./bits";
 import { ReceiptCard } from "./receipt-card";
 import { ServiceUnavailable } from "./states";
-import { Btn, Card, Chip, Field, PageTitle, Segmented, Skeleton, TextArea } from "./ui";
+import { Btn, Card, Chip, Field, PageTitle, Segmented, Skeleton, Switch, TextArea } from "./ui";
 
 type Phase = "idle" | "reading" | "result" | "down";
 
@@ -83,11 +83,12 @@ export function NewCheck() {
     setEdit(null);
   }
 
-  const draftReceipt = useMemo(() => (parsed ? makeReceipt({ parsed, memoAddress }, 9000) : null), [parsed, memoAddress]);
+  const [publish, setPublish] = useState(false);
+  const draftReceipt = useMemo(() => (parsed ? makeReceipt({ parsed, memoAddress, publish }, 9000) : null), [parsed, memoAddress, publish]);
 
   function pay() {
     if (!parsed) return;
-    actions.setDraft({ parsed, memoAddress });
+    actions.setDraft({ parsed, memoAddress, publish });
     actions.setPayment(createPayment());
     router.push("/check/pay");
   }
@@ -262,6 +263,15 @@ export function NewCheck() {
                 <span className="font-semibold text-white">
                   0.02 ZEC <span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">about {usdOf(0.02)}</span>
                 </span>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-4 rounded-2xl bg-surface-2 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold text-white">Show on Explore</p>
+                  <p className="mt-0.5 text-[12.5px] leading-snug text-mute">
+                    {publish ? "Anyone can find this receipt and it counts in the caller's report card." : "Private. Only people with your link can open it. It is still written to the public ledger."}
+                  </p>
+                </div>
+                <Switch checked={publish} onChange={setPublish} label="Show this receipt on Explore" />
               </div>
               <Btn size="lg" block className="mt-4" onClick={pay} iconRight={<ArrowRight size={16} />}>
                 Continue to payment
