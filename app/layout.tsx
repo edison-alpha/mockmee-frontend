@@ -4,6 +4,7 @@ import { MotionRoot } from "@/components/motion-root";
 import { PageScale } from "@/components/page-scale";
 import { BOOT_SCRIPT } from "@/lib/page-zoom";
 import { RAIL_BOOT_SCRIPT } from "@/lib/app/rail";
+import { PwaRegister } from "@/components/pwa";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import "./globals.css";
 
@@ -13,6 +14,10 @@ const sans = Space_Grotesk({ subsets: ["latin"], variable: "--font-space-grotesk
 const mono = Space_Mono({ subsets: ["latin"], weight: "400", variable: "--font-space-mono", display: "swap" });
 
 export const metadata: Metadata = {
+  applicationName: "mockme",
+  appleWebApp: { capable: true, title: "mockme", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
   title: "mockme: check any crypto call, leave no trace",
   description:
     "Paste an X post that calls a token and pay in shielded ZEC. mockme prints what the price did and notarizes it on Zcash.",
@@ -20,6 +25,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#0a0a0a",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -30,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: RAIL_BOOT_SCRIPT }} />
       </head>
       <body>
+        <PwaRegister />
         <PageScale />
         <SmoothScroll />
         <MotionRoot>{children}</MotionRoot>
