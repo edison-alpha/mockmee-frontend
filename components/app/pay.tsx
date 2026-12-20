@@ -2,15 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, CircleAlert, Clock, Copy, Loader2, Wallet } from "lucide-react";
+import { ArrowRight, Check, Clock, Copy, Loader2, Wallet } from "lucide-react";
+import { api, ApiError, type OrderState } from "@/lib/app/api";
+import { CHECK_STEPS } from "@/lib/app/check";
 import { countdown, middle } from "@/lib/app/format";
-import { createPayment, usdOf } from "@/lib/app/mock";
 import { actions, useApp } from "@/lib/app/store";
 import { cn } from "@/lib/utils";
 import { QrCode } from "./bits";
 import { Btn, Card, Chip, Field, IconBtn, PageTitle, Stepper, useToast } from "./ui";
-
-export const CHECK_STEPS = ["Post", "Confirm", "Pay", "Receipt"];
 
 export function PayFlow() {
   const router = useRouter();
@@ -21,7 +20,9 @@ export function PayFlow() {
   const memoDefault = useApp((s) => s.settings.memoAddress);
   const [now, setNow] = useState(() => Date.now());
   const [memo, setMemo] = useState("");
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [renewing, setRenewing] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const watching = useRef(false);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -39,21 +40,70 @@ export function PayFlow() {
     if (pay && (pay.status === "waiting" || pay.status === "underpaid") && now >= pay.expiresAt) actions.patchPayment({ status: "expired" });
   }, [now, pay]);
 
-  // Three confirmations, one block at a time, then on to the receipt.
+  // Ask the backend where the payment is. It sees the Zcash network, we only show what it says.
+  const orderId = pay?.id;
+  const token = pay?.token;
+  const settled = pay?.status === "expired" || pay?.status === "confirmed";
   useEffect(() => {
-    if (pay?.status !== "confirming") return;
-    timer.current = setInterval(() => {
-      const cur = pay.confirmations + 1;
-      if (cur >= 3) {
-        if (timer.current) clearInterval(timer.current);
-        actions.patchPayment({ confirmations: 3, status: "confirmed" });
-        setTimeout(() => router.push("/check/making"), 700);
-      } else actions.patchPayment({ confirmations: cur });
-    }, 2600);
-    return () => {
-      if (timer.current) clearInterval(timer.current);
+    if (!orderId || !token || settled) return;
+    let live = true;
+    const poll = async () => {
+      if (watching.current) return;
+      watching.current = true;
+      try {
+        const o = await api.order(orderId, token);
+        if (!live) return;
+        applyOrder(o);
+        setProblem(null);
+        if (o.status === "confirmed") setTimeout(() => router.push("/check/making"), 700);
+      } catch (e) {
+        if (live) setProblem(e instanceof ApiError ? e.message : "Lost the connection. Trying again.");
+      } finally {
+        watching.current = false;
+      }
     };
-  }, [pay?.status, pay?.confirmations, router, pay]);
+    void poll();
+    const t = setInterval(poll, 3000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [orderId, token, settled, router]);
+
+  function applyOrder(o: OrderState) {
+    actions.patchPayment({
+      status: o.status === "failed" ? "expired" : o.status,
+      received: Number(o.received_zec),
+      confirmations: o.confirmations,
+      confirmationsRequired: o.confirmations_required,
+      expiresAt: Date.parse(o.expires_at),
+    });
+  }
+
+  async function renew() {
+    if (!pay) return;
+    setRenewing(true);
+    try {
+      const o = await api.renew(pay.id, pay.token);
+      if (o.pay) actions.patchPayment({ address: o.pay.address, uri: o.pay.zip321_uri, usd: o.pay.usd, amount: Number(o.pay.amount_zec), received: 0, confirmations: 0, expiresAt: Date.parse(o.pay.expires_at), status: "waiting" });
+      else applyOrder(o);
+    } catch (e) {
+      toast({ text: e instanceof ApiError ? e.message : "Could not renew the request" });
+    } finally {
+      setRenewing(false);
+    }
+  }
+
+  async function saveReturnAddress() {
+    const a = memo.trim();
+    if (!pay || !/^u1[a-z0-9]{20,}$/i.test(a) || a === memoDefault) return;
+    try {
+      await api.returnAddress(pay.id, pay.token, a);
+      toast({ text: "Memo address saved for this check" });
+    } catch (e) {
+      toast({ text: e instanceof ApiError ? e.message : "Could not save the address" });
+    }
+  }
 
   if (!pay || !draft) {
     return (
@@ -70,12 +120,12 @@ export function PayFlow() {
     } catch {}
     toast({ text: "Address copied" });
   };
-  const uri = `zcash:${pay.address}?amount=${pay.amount.toFixed(4)}`;
+  const uri = pay.uri;
   const remaining = Math.max(0, +(pay.amount - pay.received).toFixed(4));
 
   const header = (title: string, sub: string) => (
     <>
-      <Stepper steps={CHECK_STEPS} current={pay.status === "confirming" || pay.status === "confirmed" ? 2 : 2} />
+      <Stepper steps={CHECK_STEPS} current={2} />
       <PageTitle className="mt-6" title={title} sub={sub} />
     </>
   );
@@ -98,7 +148,9 @@ export function PayFlow() {
           </p>
           <p className="mt-4 text-[13px] leading-relaxed text-mute">Each request uses a fresh address and a 15 minute window. Sending to an old address will not count.</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Btn onClick={() => actions.setPayment(createPayment())}>New payment request</Btn>
+            <Btn loading={renewing} onClick={() => void renew()}>
+              New payment request
+            </Btn>
             <Btn variant="secondary" href="/check" onClick={() => actions.setPayment(null)}>
               Check another post
             </Btn>
@@ -127,15 +179,15 @@ export function PayFlow() {
           </p>
           <div className="mt-6 flex items-center gap-3">
             <Chip tone="warn" icon={<Clock size={12} />}>
-              Confirming {Math.min(c + 1, 3)} of 3
+              Confirming {Math.min(c + 1, pay.confirmationsRequired)} of {pay.confirmationsRequired}
             </Chip>
             <div className="flex flex-1 gap-1.5" aria-hidden>
-              {[0, 1, 2].map((i) => (
+              {Array.from({ length: pay.confirmationsRequired }, (_, i) => i).map((i) => (
                 <span key={i} className={cn("h-1.5 flex-1 rounded-full transition-colors duration-500", i < c ? "bg-teal" : i === c ? "bg-warn/60" : "bg-surface-3")} />
               ))}
             </div>
           </div>
-          <p className="mt-4 text-[13px] text-mute">{c >= 3 ? "Confirmed. Starting your receipt." : `About ${3 - c} more block${3 - c === 1 ? "" : "s"}. Zcash makes a block roughly every 75 seconds.`}</p>
+          <p className="mt-4 text-[13px] text-mute">{c >= pay.confirmationsRequired ? "Confirmed. Starting your receipt." : `About ${pay.confirmationsRequired - c} more block${pay.confirmationsRequired - c === 1 ? "" : "s"}. Zcash makes a block roughly every 75 seconds.`}</p>
           <ul className="mt-6 space-y-3 text-[14px]">
             {["Get prices", "Work out the result", "Notarize on Zcash"].map((t) => (
               <li key={t} className="flex items-center gap-3 text-dim">
@@ -176,11 +228,6 @@ export function PayFlow() {
               </Chip>
             </div>
             <p className="mt-4 text-[13px] leading-relaxed text-mute">If you stop here, the partial amount goes back to you minus the network fee.</p>
-            <DemoWallet>
-              <Btn size="sm" variant="secondary" onClick={() => actions.patchPayment({ received: pay.amount, confirmations: 0, status: "confirming" })}>
-                Send the rest
-              </Btn>
-            </DemoWallet>
           </Card>
         </div>
       </div>
@@ -209,7 +256,7 @@ export function PayFlow() {
               <p className="mt-1 text-[34px] font-bold leading-none text-white">
                 {pay.amount.toFixed(4)} <span className="text-[17px] font-semibold text-mute">ZEC</span>
               </p>
-              <p className="mt-1.5 text-[12px] text-dim">about {usdOf(pay.amount)}</p>
+              <p className="mt-1.5 text-[12px] text-dim">about ${pay.usd}</p>
             </div>
             <Chip icon={<Clock size={12} />} className={cn(left < 120_000 && "bg-[#2d2410] text-warn")}>
               Expires in {countdown(left)}
@@ -224,23 +271,13 @@ export function PayFlow() {
             </IconBtn>
           </div>
 
-          <Field className="mt-5" label="Where should the receipt memo go? (optional)" icon={<Wallet size={16} />} placeholder="Paste a one-time shielded address" value={memo} onChange={(e) => setMemo(e.target.value)} />
+          <Field className="mt-5" label="Where should the receipt memo go? (optional)" icon={<Wallet size={16} />} placeholder="Paste a one-time shielded address" value={memo} onChange={(e) => setMemo(e.target.value)} onBlur={() => void saveReturnAddress()} />
 
           <p className="mt-5 flex items-center gap-2.5 text-[13px] text-mute">
             <Loader2 size={15} className="mm-spin text-dim" />
             Waiting for your payment
           </p>
-          <DemoWallet>
-            <Btn size="sm" variant="secondary" onClick={() => actions.patchPayment({ received: pay.amount, confirmations: 0, status: "confirming" })}>
-              Send {pay.amount.toFixed(4)} ZEC
-            </Btn>
-            <Btn size="sm" variant="ghost" onClick={() => actions.patchPayment({ received: 0.015, status: "underpaid" })}>
-              Send 0.0150 ZEC
-            </Btn>
-            <Btn size="sm" variant="ghost" onClick={() => actions.patchPayment({ expiresAt: Date.now() - 1 })}>
-              Let it expire
-            </Btn>
-          </DemoWallet>
+          {problem && <p className="mt-3 text-[12px] text-warn">{problem}</p>}
         </Card>
       </div>
       <Btn variant="link" className="mt-6" href="/check" iconRight={<ArrowRight size={14} />} onClick={() => actions.setPayment(null)}>
@@ -259,15 +296,3 @@ function Line({ k, v, strong, mono }: { k: string; v: string; strong?: boolean; 
   );
 }
 
-/** There is no wallet behind these screens yet, so a small panel stands in for the payment arriving. */
-function DemoWallet({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mt-6 rounded-2xl bg-surface-2 p-4">
-      <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-dim">
-        <CircleAlert size={12} />
-        Demo wallet · no real money moves
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">{children}</div>
-    </div>
-  );
-}

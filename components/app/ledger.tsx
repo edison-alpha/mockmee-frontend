@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, ChartColumn, Copy, Eye, ShieldCheck } from "lucide-react";
-import { LEDGER_HEAD, LEDGER_VIEWING_KEY, ledgerEntry } from "@/lib/app/data";
+import { api } from "@/lib/app/api";
 import { dayTime, hashShort, middle } from "@/lib/app/format";
+import { useApi } from "@/lib/app/use-api";
 import { cn } from "@/lib/utils";
 import { Btn, Card, Chip, IconBtn, PageTitle, useToast } from "./ui";
 
@@ -12,12 +13,25 @@ const PAGE = 5;
 
 export function Ledger({ entry }: { entry?: number }) {
   const toast = useToast();
-  const [page, setPage] = useState(() => (entry && entry <= LEDGER_HEAD ? Math.floor((LEDGER_HEAD - entry) / PAGE) : 0));
+  const head = useApi("ledger-head", api.ledgerHead);
+  const headSeq = head.data?.headSeq ?? 0;
+  const [page, setPage] = useState(0);
   useEffect(() => {
-    if (entry && entry <= LEDGER_HEAD) setPage(Math.floor((LEDGER_HEAD - entry) / PAGE));
-  }, [entry]);
-  const pages = Math.ceil(LEDGER_HEAD / PAGE);
-  const rows = Array.from({ length: PAGE }, (_, i) => ledgerEntry(LEDGER_HEAD - page * PAGE - i)).filter((e) => e.id >= 1);
+    if (entry && headSeq && entry <= headSeq) setPage(Math.floor((headSeq - entry) / PAGE));
+  }, [entry, headSeq]);
+  const pages = Math.ceil(headSeq / PAGE);
+  const list = useApi(headSeq ? `ledger:${headSeq}:${page}` : null, () => api.ledger(headSeq - page * PAGE + 1, PAGE));
+  const rows = list.data ?? [];
+  const key = head.data?.viewingKey ?? "";
+
+  if (head.error) {
+    return (
+      <div>
+        <PageTitle title="Public notary ledger" sub="Every receipt hash, in order. Each entry points to the one before it." />
+        <p className="py-16 text-center text-[15px] text-mute">{head.error.unavailable || head.error.notFound ? "The ledger is not available yet." : head.error.message}</p>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -26,9 +40,11 @@ export function Ledger({ entry }: { entry?: number }) {
         sub="Every receipt hash, in order. Each entry points to the one before it."
         action={
           <div className="flex flex-wrap items-center gap-3">
-            <Chip tone="ok" icon={<ShieldCheck size={12} />}>
-              Chain intact · {LEDGER_HEAD.toLocaleString("en-US")} entries
-            </Chip>
+            {head.data && (
+              <Chip tone={head.data.chainIntact ? "ok" : "bad"} icon={<ShieldCheck size={12} />}>
+                {head.data.chainIntact ? "Chain intact" : "Chain broken"} · {head.data.entries.toLocaleString("en-US")} entries
+              </Chip>
+            )}
             <Btn size="sm" variant="secondary" href="/ledger/stats" icon={<ChartColumn size={15} />}>
               Stats
             </Btn>
@@ -39,12 +55,13 @@ export function Ledger({ entry }: { entry?: number }) {
       <div className="mt-7 flex items-center gap-3 rounded-2xl bg-surface px-5 py-3">
         <Eye size={16} className="shrink-0 text-mute" />
         <span className="hidden text-[13px] text-mute sm:inline">Public viewing key</span>
-        <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{middle(LEDGER_VIEWING_KEY, 22, 10)}</code>
+        <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{key ? middle(key, 22, 10) : "…"}</code>
         <IconBtn
           label="Copy viewing key"
           onClick={async () => {
+            if (!key) return;
             try {
-              await navigator.clipboard.writeText(LEDGER_VIEWING_KEY);
+              await navigator.clipboard.writeText(key);
             } catch {}
             toast({ text: "Viewing key copied" });
           }}
@@ -77,11 +94,12 @@ export function Ledger({ entry }: { entry?: number }) {
             </li>
           ))}
         </ul>
+        {rows.length === 0 && <p className="py-12 text-center text-[14px] text-mute">{head.loading || list.loading ? "Loading entries…" : list.error ? list.error.message : "No entries yet."}</p>}
       </Card>
 
       <div className="mt-5 flex items-center justify-between">
         <p className="text-[13px] text-mute">
-          Showing {rows.length} of {LEDGER_HEAD.toLocaleString("en-US")}
+          Showing {rows.length} of {headSeq.toLocaleString("en-US")}
         </p>
         <div className="flex gap-2">
           <IconBtn label="Newer entries" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))} className="disabled:opacity-40">

@@ -4,23 +4,31 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type, Wallet } from "lucide-react";
-import { actions, findReceipt, useApp } from "@/lib/app/store";
+import { api, ApiError } from "@/lib/app/api";
+import { actions, useApp } from "@/lib/app/store";
+import { useApi } from "@/lib/app/use-api";
 import { hashShort, mult, postedLong } from "@/lib/app/format";
 import { headline, hundred, inShort, shareLink, shareText } from "@/lib/app/story";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
 import { CallerAvatar, CoinMark } from "./bits";
 import { ChartLegend, MiniChart } from "./chart";
-import { NotFound } from "./states";
+import { NotFound, PrivateReceipt } from "./states";
 import { Btn, Card, Chip, Modal, Row, useToast } from "./ui";
 
+/** The receipt in the URL: from this device if it is yours, otherwise from the backend. `gate` is what to show instead while there is none. */
 export function useReceipt() {
   const params = useParams<{ id: string }>();
   const mine = useApp((s) => s.receipts);
   const hydrated = useApp((s) => s.hydrated);
-  const id = Number(params.id);
-  const receipt = Number.isFinite(id) ? findReceipt(id, mine) : undefined;
-  return { receipt, hydrated, isMine: !!receipt && mine.some((r) => r.id === receipt.id) };
+  const m = /^(\d+)(?:-([A-Za-z0-9]+))?$/.exec(params.id ?? "");
+  const seq = m ? Number(m[1]) : NaN;
+  const key = m?.[2];
+  const local = mine.find((r) => r.id === seq);
+  const remote = useApi(hydrated && m && !local ? `receipt:${seq}:${key ?? ""}` : null, () => api.receipt(seq, key));
+  const receipt = local ?? remote.data ?? undefined;
+  const gate = receipt || !hydrated || remote.loading ? null : remote.error?.code === "receipt_private" || remote.error?.status === 403 ? <PrivateReceipt /> : <NotFound />;
+  return { receipt, gate, isMine: !!local };
 }
 
 function save(name: string, body: string, type: string) {
@@ -33,10 +41,10 @@ function save(name: string, body: string, type: string) {
 }
 
 export function ReceiptView() {
-  const { receipt: r, hydrated, isMine } = useReceipt();
+  const { receipt: r, gate, isMine } = useReceipt();
   const toast = useToast();
   const [share, setShare] = useState(false);
-  if (!r) return hydrated ? <NotFound /> : null;
+  if (!r) return gate;
 
   const meme = r.coin.kind === "meme";
   const verdictTone = r.verdict === "called" ? "text-up" : "text-down";
@@ -57,7 +65,8 @@ export function ReceiptView() {
             variant="secondary"
             icon={<Download size={15} />}
             onClick={() => {
-              save(`mockme-receipt-${r.id}.json`, JSON.stringify({ app: "mockme", version: 1, receipts: [r] }, null, 2), "application/json");
+              const { ownerToken: _owner, ...shareable } = r;
+              save(`mockme-receipt-${r.id}.json`, JSON.stringify({ app: "mockme", version: 1, receipts: [shareable] }, null, 2), "application/json");
               toast({ text: "Receipt saved to your downloads" });
             }}
           >
@@ -68,9 +77,14 @@ export function ReceiptView() {
               size="sm"
               variant="secondary"
               icon={<Globe size={15} />}
-              onClick={() => {
-                actions.publishReceipt(r.id);
-                toast({ text: "Now on Explore. This cannot be undone." });
+              onClick={async () => {
+                try {
+                  await api.publish(r.id, r.ownerToken ?? "");
+                  actions.markPublished(r.id);
+                  toast({ text: "Now on Explore. This cannot be undone." });
+                } catch (e) {
+                  toast({ text: e instanceof ApiError ? e.message : "Could not publish this receipt" });
+                }
               }}
             >
               Publish

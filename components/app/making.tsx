@@ -2,76 +2,76 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Loader2, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, Loader2 } from "lucide-react";
+import { api, ApiError, type OrderState } from "@/lib/app/api";
+import { CHECK_STEPS, MAKING_STEPS } from "@/lib/app/check";
 import { clock } from "@/lib/app/format";
-import { MAKING_STEPS, makeReceipt } from "@/lib/app/mock";
 import { actions, useApp } from "@/lib/app/store";
 import { cn } from "@/lib/utils";
-import { CHECK_STEPS } from "./pay";
 import { Btn, Card, PageTitle, Stepper } from "./ui";
 
-const STEP_MS = 1500;
-
+/** Shows the backend working through the four steps, then opens the finished receipt. */
 export function Making() {
   const router = useRouter();
   const hydrated = useApp((s) => s.hydrated);
   const draft = useApp((s) => s.draft);
   const pay = useApp((s) => s.payment);
-  const [step, setStep] = useState(0);
-  const [stuck, setStuck] = useState(false);
-  const failOnce = useRef(false);
+  const [order, setOrder] = useState<OrderState | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const busy = useRef(false);
   const finished = useRef(false);
 
   useEffect(() => {
-    failOnce.current = new URLSearchParams(window.location.search).get("demo") === "notarize-fail";
-  }, []);
-
-  useEffect(() => {
-    if (hydrated && (!draft || !pay || pay.status !== "confirmed")) router.replace("/check");
+    if (hydrated && (!draft || !pay)) router.replace("/check");
   }, [hydrated, draft, pay, router]);
 
-  function finish(pending: boolean) {
-    if (finished.current || !draft) return;
-    finished.current = true;
-    const id = actions.takeId();
-    actions.addReceipt({ ...makeReceipt(draft, id), pendingNotary: pending });
-    actions.setDraft(null);
-    actions.setPayment(null);
-    router.replace(`/receipts/${id}`);
-  }
-
+  const orderId = pay?.id;
+  const token = pay?.token;
   useEffect(() => {
-    if (!draft || stuck || step >= MAKING_STEPS.length) return;
-    const t = setTimeout(() => {
-      if (MAKING_STEPS[step].key === "notarize" && failOnce.current) {
-        setStuck(true);
-        return;
+    if (!orderId || !token) return;
+    let live = true;
+    const poll = async () => {
+      if (busy.current || finished.current) return;
+      busy.current = true;
+      try {
+        const o = await api.order(orderId, token);
+        if (!live) return;
+        setOrder(o);
+        setProblem(null);
+        if (o.stage === "done" && o.receipt && !finished.current) {
+          finished.current = true;
+          const { seq, access_key, owner_token } = o.receipt;
+          const r = await api.receipt(seq, access_key);
+          actions.addReceipt({ ...r, accessKey: access_key, ownerToken: owner_token, published: draft?.publish ?? r.published, pendingNotary: o.receipt.pending_notary ?? r.pendingNotary });
+          actions.setDraft(null);
+          actions.setPayment(null);
+          router.replace(`/receipts/${seq}-${access_key}`);
+        }
+      } catch (e) {
+        if (live) setProblem(e instanceof ApiError ? e.message : "Lost the connection. Trying again.");
+      } finally {
+        busy.current = false;
       }
-      setStep((s) => s + 1);
-    }, STEP_MS);
-    return () => clearTimeout(t);
-  }, [step, stuck, draft]);
+    };
+    void poll();
+    const t = setInterval(poll, 2500);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [orderId, token, draft?.publish, router]);
 
-  useEffect(() => {
-    if (step >= MAKING_STEPS.length) {
-      const t = setTimeout(() => finish(false), 700);
-      return () => clearTimeout(t);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
-
-  const retry = () => {
-    failOnce.current = false;
-    setStuck(false);
-  };
+  const failed = order?.status === "failed";
+  const step = order?.stage ? Math.max(0, MAKING_STEPS.findIndex((s) => s.key === order.stage)) : 0;
+  const delayed = !!order?.notarize_delayed;
 
   return (
     <div className="mx-auto max-w-[720px]">
       <Stepper steps={CHECK_STEPS} current={3} />
       <PageTitle
         className="mt-6"
-        title={stuck ? "Notarizing is taking longer" : "Making your receipt"}
-        sub={stuck ? "Your result is ready. The ledger write did not finish yet." : "This takes about a minute. You can close this tab, the receipt will wait for you."}
+        title={failed ? "We could not finish this receipt" : delayed ? "Notarizing is taking longer" : "Making your receipt"}
+        sub={failed ? "Your payment is safe. Contact us with this order id and we will sort it out." : delayed ? "Your result is ready. The ledger write did not finish yet." : "This takes about a minute. You can close this tab, the receipt will wait for you."}
       />
 
       <Card className="mt-8 p-6 sm:p-7">
@@ -82,40 +82,50 @@ export function Making() {
             </span>
             <span>
               <span className="block text-[14px] font-semibold text-white">Payment confirmed</span>
-              <span className="block text-[12px] text-mute">{pay ? `${pay.received.toFixed(4)} ZEC, 3 confirmations` : "0.0200 ZEC, 3 confirmations"}</span>
+              <span className="block text-[12px] text-mute">{pay ? `${pay.received.toFixed(4)} ZEC, ${pay.confirmationsRequired} confirmations` : ""}</span>
             </span>
           </span>
-          <span className="text-[12px] text-mute">{pay ? clock(new Date(pay.createdAt + 90_000).toISOString()) : ""}</span>
+          <span className="text-[12px] text-mute">{order ? clock(new Date().toISOString()) : ""}</span>
         </div>
 
         <ol className="mt-6 space-y-1">
           {MAKING_STEPS.map((s, i) => {
-            const done = i < step;
-            const active = i === step && !stuck;
-            const failed = i === step && stuck;
+            const done = order?.stage === "done" || i < step;
+            const stuck = i === step && (delayed || failed) && s.key === "notarizing";
+            const active = i === step && !done && !stuck;
             return (
               <li key={s.key} className="flex items-start gap-4 rounded-2xl px-2 py-3.5">
-                <span className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-full", done ? "bg-up text-[#04140c]" : failed ? "bg-warn/20 text-warn" : active ? "ring-2 ring-inset ring-teal" : "ring-1 ring-inset ring-white/15")}>
-                  {done ? <Check size={15} strokeWidth={3} /> : active ? <Loader2 size={15} className="mm-spin text-teal" /> : failed ? <CircleAlert size={15} /> : null}
+                <span className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-full", done ? "bg-up text-[#04140c]" : stuck ? "bg-warn/20 text-warn" : active ? "ring-2 ring-inset ring-teal" : "ring-1 ring-inset ring-white/15")}>
+                  {done ? <Check size={15} strokeWidth={3} /> : active ? <Loader2 size={15} className="mm-spin text-teal" /> : stuck ? <CircleAlert size={15} /> : null}
                 </span>
                 <span>
-                  <span className={cn("block text-[15px] font-semibold", done || active || failed ? "text-white" : "text-mute")}>{s.title}</span>
-                  <span className="mt-0.5 block text-[13px] text-mute">{failed ? "We keep retrying for 10 minutes. If it still fails, your result is kept and the ledger write completes later." : s.body}</span>
+                  <span className={cn("block text-[15px] font-semibold", done || active || stuck ? "text-white" : "text-mute")}>{s.title}</span>
+                  <span className="mt-0.5 block text-[13px] text-mute">{stuck ? "We keep retrying for 10 minutes. If it still fails, your result is kept and the ledger write completes later." : s.body}</span>
                 </span>
               </li>
             );
           })}
         </ol>
 
-        {stuck && (
+        {problem && <p className="mt-4 text-[12px] text-warn">{problem}</p>}
+        {delayed && order?.receipt && (
           <div className="mt-4 rounded-2xl bg-surface-2 p-4">
             <p className="text-[13px] leading-relaxed text-mute">You can see the result now. It shows as “notarizing” until the ledger write lands.</p>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <Btn variant="secondary" icon={<RefreshCw size={15} />} onClick={retry}>
-                Retry now
-              </Btn>
-              <Btn onClick={() => finish(true)}>See result now</Btn>
-            </div>
+            <Btn
+              className="mt-4"
+              onClick={() => {
+                const r = order.receipt!;
+                finished.current = true;
+                void api.receipt(r.seq, r.access_key).then((rec) => {
+                  actions.addReceipt({ ...rec, accessKey: r.access_key, ownerToken: r.owner_token, pendingNotary: true });
+                  actions.setDraft(null);
+                  actions.setPayment(null);
+                  router.replace(`/receipts/${r.seq}-${r.access_key}`);
+                });
+              }}
+            >
+              See result now
+            </Btn>
           </div>
         )}
       </Card>

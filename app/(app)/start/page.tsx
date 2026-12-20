@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Coins, EyeOff, Plus, Smartphone, UserX } from "lucide-react";
 import { RestoreIcon } from "@/components/app/nav-icons";
-import { ReceiptCard } from "@/components/app/receipt-card";
-import { SEED_RECEIPTS } from "@/lib/app/data";
+import { LatestReceipt } from "@/components/app/latest-receipt";
 
 export const metadata: Metadata = { title: "Start" };
 
@@ -42,7 +41,7 @@ export default function Start() {
           </li>
         </ul>
       </div>
-      <ReceiptCard receipt={SEED_RECEIPTS[0]} className="w-full max-w-[460px] justify-self-center lg:justify-self-end" />
+      <LatestReceipt className="w-full max-w-[460px] justify-self-center lg:justify-self-end" />
     </div>
   );
 }

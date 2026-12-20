@@ -50,5 +50,8 @@ export function shareText(r: Receipt) {
   return `@${r.caller} called $${r.coin.symbol} to ${r.targetLabel}. Result: ${r.result.toFixed(2)}x (${r.verdict === "called" ? "called it" : "missed"}). Receipt #${r.id}, notarized on Zcash.`;
 }
 
-export const shareLink = (r: Receipt) => `mockme.app/r/${r.id}-${r.hash.slice(0, 4)}`;
+export const shareLink = (r: Receipt) => `mockme.app/r/${r.id}${r.accessKey ? `-${r.accessKey}` : ""}`;
+
+/** In-app path to a receipt. Private ones need their key in the path. */
+export const receiptHref = (r: Pick<Receipt, "id" | "accessKey">) => `/receipts/${r.id}${r.accessKey ? `-${r.accessKey}` : ""}`;
 export const postedClock = (r: Receipt) => clock(r.postedAt);

@@ -41,11 +41,22 @@ export type Receipt = {
   tx: string;
   block: number;
   writtenAt: string;
-  seed: number;
   /** True while the ledger write has not finished. */
   pendingNotary?: boolean;
   /** Listed on Explore and in the caller report card. Anything but `true` is private: still in the ledger, only reachable by its link. */
   published?: boolean;
+  /** Random key in the share link. Required to open a private receipt. */
+  accessKey?: string;
+  /** Proves the receipt is yours. Kept on this device only. */
+  ownerToken?: string;
+  /** The caller's X account is verified. */
+  xVerified?: boolean;
+  /** How many receipts were issued for the same post. */
+  checks?: number;
+  /** Trend line for list rows, from the API. */
+  spark?: number[];
+  /** Fields the payer changed from the AI read. */
+  editedFields?: string[];
 };
 
 export type Parsed = {
@@ -61,8 +72,8 @@ export type Parsed = {
 };
 
 export type ParseResult =
-  | { status: "found"; parsed: Parsed }
-  | { status: "ambiguous"; parsed: Parsed; options: { coin: Coin; note: string; volume: string }[] }
+  | { status: "found"; parsed: Parsed; readId: string; xVerified?: boolean }
+  | { status: "ambiguous"; parsed: Parsed; readId: string; xVerified?: boolean; options: { coin: Coin; note: string; volume: string }[] }
   | { status: "none"; caller: string; text: string }
   | { status: "invalid" }
   | { status: "unreadable" };
@@ -71,6 +82,12 @@ export type PayStatus = "waiting" | "confirming" | "expired" | "underpaid" | "co
 
 export type Payment = {
   id: string;
+  /** Secret that lets this browser read the order. */
+  token: string;
+  /** zcash: payment link (ZIP-321). */
+  uri: string;
+  usd: string;
+  confirmationsRequired: number;
   address: string;
   amount: number;
   received: number;
@@ -82,6 +99,10 @@ export type Payment = {
 
 export type Draft = {
   parsed: Parsed;
+  /** Id of the AI read this draft came from. */
+  readId: string;
+  /** Fields the payer changed after the read. */
+  edited: string[];
   memoAddress: string;
   publish?: boolean;
 };

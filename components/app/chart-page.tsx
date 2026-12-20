@@ -10,16 +10,15 @@ import { CoinMark } from "./bits";
 import { ChartLegend, PriceChart, RANGES, type Range } from "./chart";
 import { price } from "@/lib/app/price-label";
 import { useReceipt } from "./receipt-view";
-import { NotFound } from "./states";
 import { Btn, Card, Chip, StatTile, useToast } from "./ui";
 
 const ICONS = { post: MessageSquareText, up: TrendingUp, down: TrendingDown, clock: Clock, check: TrendingUp } as const;
 
 export function ChartPage() {
-  const { receipt: r, hydrated } = useReceipt();
+  const { receipt: r, gate } = useReceipt();
   const toast = useToast();
   const [range, setRange] = useState<Range>("call");
-  if (!r) return hydrated ? <NotFound /> : null;
+  if (!r) return gate;
 
   const meme = r.coin.kind === "meme";
   const sinceCall = ((r.now - r.callPrice) / r.callPrice) * 100;

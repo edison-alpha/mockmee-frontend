@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Download, Plus, Receipt as ReceiptIcon } from "lucide-react";
 import { dayShort, mult } from "@/lib/app/format";
-import { sparkline } from "@/lib/app/prices";
+import { sparkFor } from "@/lib/app/api";
+import { receiptHref } from "@/lib/app/story";
 import { useApp } from "@/lib/app/store";
 import { cn } from "@/lib/utils";
 import { CallerAvatar } from "./bits";
@@ -83,7 +84,7 @@ export function MyReceipts() {
         <ul className="mt-4">
           {rows.map((r) => (
             <li key={r.id}>
-              <Link href={`/receipts/${r.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-4 rounded-2xl px-4 py-3.5 transition-colors hover:bg-surface md:grid-cols-[2.2fr_1.3fr_0.7fr_0.9fr]">
+              <Link href={receiptHref(r)} className="grid grid-cols-[1fr_auto] items-center gap-x-4 rounded-2xl px-4 py-3.5 transition-colors hover:bg-surface md:grid-cols-[2.2fr_1.3fr_0.7fr_0.9fr]">
                 <span className="flex min-w-0 items-center gap-3.5">
                   <CallerAvatar name={r.caller} size={44} />
                   <span className="min-w-0">
@@ -94,7 +95,7 @@ export function MyReceipts() {
                     </span>
                   </span>
                 </span>
-                <Spark className="hidden md:block" values={sparkline(r.seed, r.result >= 1)} up={r.result >= 1} />
+                {sparkFor(r) ? <Spark className="hidden md:block" values={sparkFor(r)!} up={r.result >= 1} /> : <span className="hidden md:block" />}
                 <span className={cn("text-right text-[20px] font-bold md:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
                 <span className="hidden md:block">
                   <VerdictChip verdict={r.verdict} />
