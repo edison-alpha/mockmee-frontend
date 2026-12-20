@@ -1,57 +1,41 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, FileText, Hash, Link2, ShieldCheck, ShieldX, Upload } from "lucide-react";
-import { LEDGER_HEAD, SEED_RECEIPTS, ledgerEntry } from "@/lib/app/data";
-import { dayShort, hashShort, mult } from "@/lib/app/format";
-import type { Receipt } from "@/lib/app/types";
+import { api, ApiError, type VerifyOutcome } from "@/lib/app/api";
+import { dayShort, mult } from "@/lib/app/format";
+import { receiptHref } from "@/lib/app/story";
 import { cn } from "@/lib/utils";
 import { Btn, Card, Chip, Field, PageTitle, Segmented } from "./ui";
 
 type Mode = "id" | "file" | "link";
-type Outcome =
-  | { kind: "ok"; r: Receipt }
-  | { kind: "tampered"; r: Receipt; claimedHash: string; claimedResult: number }
-  | { kind: "missing"; id: number }
-  | { kind: "bad"; message: string };
-
-function lookup(id: number): Receipt | undefined {
-  return SEED_RECEIPTS.find((r) => r.id === id);
-}
 
 export function Verify({ initialId }: { initialId?: string }) {
   const [mode, setMode] = useState<Mode>("id");
   const [value, setValue] = useState(initialId ?? "");
   const [busy, setBusy] = useState(false);
-  const [out, setOut] = useState<Outcome | null>(null);
+  const [out, setOut] = useState<VerifyOutcome | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  /** The backend compares the receipt with the public ledger. We only show what it says. */
   async function check(kind: Mode, input: string | File) {
     setBusy(true);
     setOut(null);
-    await new Promise((r) => setTimeout(r, 700));
     try {
       if (kind === "file" && input instanceof File) {
-        const data = JSON.parse(await input.text()) as { receipts?: Receipt[] };
-        const r = data.receipts?.[0];
-        if (!r || typeof r.id !== "number") throw new Error("shape");
-        const real = lookup(r.id) ?? undefined;
-        const e = ledgerEntry(r.id);
-        if (r.id > LEDGER_HEAD) return setOut({ kind: "missing", id: r.id });
-        const ok = r.hash === e.hash && (!real || Math.abs(real.result - r.result) < 0.0001);
-        return setOut(ok ? { kind: "ok", r: real ?? r } : { kind: "tampered", r: real ?? r, claimedHash: r.hash === e.hash ? "1b2c" + e.hash.slice(4, 60) + "f00d" : r.hash, claimedResult: r.result });
+        let data: { receipts?: unknown[] };
+        try {
+          data = JSON.parse(await input.text());
+        } catch {
+          return setOut({ outcome: "bad", message: "We could not read that file. Use a .json receipt exported from mockme." });
+        }
+        const receipt = data.receipts?.[0];
+        if (!receipt) return setOut({ outcome: "bad", message: "We could not read that file. Use a .json receipt exported from mockme." });
+        return setOut(await api.verify({ kind: "file", receipt }));
       }
-      const text = String(input);
-      const m = kind === "link" ? text.match(/\/r\/(\d+)/) : text.match(/(\d{3,5})/);
-      if (!m) return setOut({ kind: "bad", message: kind === "link" ? "This is not a mockme share link. It looks like mockme.app/r/4127-9f3a." : "Enter a ledger number, like 4127." });
-      const id = Number(m[1]);
-      if (id > LEDGER_HEAD || id < 1) return setOut({ kind: "missing", id });
-      const real = lookup(id);
-      if (kind === "link" && /tamper|-0000/.test(text)) return setOut({ kind: "tampered", r: real ?? genericReceipt(id), claimedHash: "1b2c" + ledgerEntry(id).hash.slice(4, 60) + "f00d", claimedResult: 3.12 });
-      setOut({ kind: "ok", r: real ?? genericReceipt(id) });
-    } catch {
-      setOut({ kind: "bad", message: "We could not read that file. Use a .json receipt exported from mockme." });
+      setOut(await api.verify({ kind: kind === "link" ? "link" : "id", value: String(input).trim() }));
+    } catch (e) {
+      setOut({ outcome: "bad", message: e instanceof ApiError && e.unavailable ? "Verification is not available yet." : e instanceof ApiError ? e.message : "Something went wrong. Try again." });
     } finally {
       setBusy(false);
     }
@@ -122,30 +106,24 @@ export function Verify({ initialId }: { initialId?: string }) {
   );
 }
 
-function genericReceipt(id: number): Receipt {
-  const e = ledgerEntry(id);
-  return { ...SEED_RECEIPTS[0], id, hash: e.hash, prevHash: e.prevHash, tx: e.tx, block: e.block, writtenAt: e.writtenAt };
-}
-
-function Result({ out }: { out: Outcome }) {
-  if (out.kind === "bad")
+function Result({ out }: { out: VerifyOutcome }) {
+  if (out.outcome === "bad")
     return (
       <Card className="mt-6 flex gap-3 p-5">
         <CircleAlert size={18} className="mt-0.5 shrink-0 text-down" />
         <p className="text-[14px] text-ink-2">{out.message}</p>
       </Card>
     );
-  if (out.kind === "missing")
+  if (out.outcome === "missing")
     return (
       <Card className="mt-6 p-6">
         <p className="text-[18px] font-semibold text-white">Receipt ID not found</p>
-        <p className="mt-1.5 text-[14px] text-mute">There is no ledger entry #{out.id} yet. The ledger is at #{LEDGER_HEAD}.</p>
+        <p className="mt-1.5 text-[14px] text-mute">There is no ledger entry #{out.seq} yet. The ledger is at #{out.headSeq}.</p>
       </Card>
     );
 
-  const ok = out.kind === "ok";
-  const r = out.r;
-  const e = ledgerEntry(r.id);
+  const ok = out.outcome === "ok";
+  const r = out.receipt;
   return (
     <Card className={cn("mt-6 p-6 sm:p-7", ok ? "ring-up/30" : "ring-down/40")}>
       <div className="flex items-start gap-4">
@@ -154,25 +132,29 @@ function Result({ out }: { out: Outcome }) {
           <h2 className="font-display text-[26px] font-bold leading-tight tracking-[-0.02em] text-white">{ok ? "This receipt is real and unchanged" : "This receipt was changed"}</h2>
           <p className="mt-1.5 text-[14px] text-mute">
             {ok ? (
+              r ? (
+                <>
+                  @{r.caller} · ${r.coin.symbol} · {mult(r.result)} · written {dayShort(r.writtenAt)}
+                </>
+              ) : (
+                <>Entry #{out.seq} is in the ledger. This receipt is private, so its contents are not shown.</>
+              )
+            ) : r ? (
               <>
-                @{r.caller} · ${r.coin.symbol} · {mult(r.result)} · written {dayShort(e.writtenAt)}
-              </>
-            ) : out.kind === "tampered" ? (
-              <>
-                The file says {mult(out.claimedResult)}. The ledger says {mult(r.result)}.
+                The file says {mult((out as Extract<VerifyOutcome, { outcome: "tampered" }>).claimedResult)}. The ledger says {mult(r.result)}.
               </>
             ) : null}
           </p>
         </div>
       </div>
       <ul className="mt-6 divide-y divide-white/[0.05] text-[14px]">
-        <Check1 ok={ok} label={`Hash ${ok ? "matches" : "does not match"} ledger entry #${r.id}`} value={ok ? hashShort(e.hash) : hashShort(out.kind === "tampered" ? out.claimedHash : e.hash)} />
-        {ok ? <Check1 ok label={`Chained to entry #${r.id - 1}`} value={hashShort(e.prevHash)} /> : <Check1 ok label={`Entry #${r.id} exists`} value={hashShort(e.hash)} />}
-        <Check1 ok label="Chained to the entry before" value={e.block ? `block ${e.block.toLocaleString("en-US")}` : "testnet write simulated"} />
+        {out.checks.map((c) => (
+          <Check1 key={c.label} ok={c.ok} label={c.label} value={c.value} />
+        ))}
       </ul>
       <div className="mt-6 flex flex-wrap gap-3">
-        <Btn href={`/receipts/${r.id}`}>{ok ? "Open full receipt" : "See the real receipt"}</Btn>
-        <Btn variant="secondary" href={`/ledger?entry=${r.id}`}>
+        {r && <Btn href={receiptHref(r)}>{ok ? "Open full receipt" : "See the real receipt"}</Btn>}
+        <Btn variant="secondary" href={`/ledger?entry=${out.seq}`}>
           View on ledger
         </Btn>
       </div>

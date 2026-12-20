@@ -1,22 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowRight, CircleAlert, Link2, Plus, Share2, X } from "lucide-react";
-import { SEED_RECEIPTS } from "@/lib/app/data";
-import { dayShort, mult } from "@/lib/app/format";
-import { parseLink, reportFor } from "@/lib/app/mock";
+import { useEffect, useState } from "react";
+import { ArrowRight, CircleAlert, Clock, Copy, Link2, Plus, Share2, Wallet, X } from "lucide-react";
+import { api, ApiError, type OrderPay } from "@/lib/app/api";
+import { parseLink } from "@/lib/app/check";
+import { countdown, dayShort, middle, mult } from "@/lib/app/format";
+import { receiptHref } from "@/lib/app/story";
 import { actions } from "@/lib/app/store";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
-import { CallerAvatar } from "./bits";
+import { CallerAvatar, QrCode } from "./bits";
 import { VerdictChip } from "./receipt-card";
 import { Btn, Card, Chip, Field, PageTitle, StatTile, useToast } from "./ui";
 
 const MAX = 10;
 const PRICE = 0.02;
 
-type Phase = { name: "form" } | { name: "running"; done: number } | { name: "results"; rows: Receipt[]; failed: string | null };
+type Failed = { link: string; reason: string };
+type Order = { id: string; token: string; pay: OrderPay };
+type Phase =
+  | { name: "form" }
+  | { name: "pay"; order: Order }
+  | { name: "running"; done: number; total: number }
+  | { name: "results"; rows: Receipt[]; failed: Failed[] };
 
 export function Report() {
   const toast = useToast();
@@ -35,31 +42,75 @@ export function Report() {
     setLinks((x) => x.map((l, j) => (j === i ? v : l)));
   }
 
+  const [creating, setCreating] = useState(false);
+
   async function run() {
     if (!valid) return setError("Every post needs to be a link to one X post.");
     if (!same) return setError("All posts must be from the same account.");
-    const total = filled.length;
-    for (let i = 0; i < total; i++) {
-      setPhase({ name: "running", done: i });
-      await new Promise((r) => setTimeout(r, 650));
+    setCreating(true);
+    try {
+      const o = await api.report({ links: filled, publish: false, return_address: null });
+      setPhase({ name: "pay", order: { id: o.order_id, token: o.order_token, pay: o.pay } });
+    } catch (e) {
+      setError(e instanceof ApiError ? (e.unavailable ? "Report cards are not available yet." : e.message) : "Something went wrong. Try again.");
+    } finally {
+      setCreating(false);
     }
-    const failIdx = filled.findIndex((l) => /deleted|private/i.test(l));
-    const rows = reportFor(handle, total - (failIdx >= 0 ? 1 : 0), SEED_RECEIPTS);
-    const failed = failIdx >= 0 ? `Post from ${dayShort(new Date(Date.UTC(2026, 10, 30)).toISOString())}` : null;
-    setPhase({ name: "results", rows, failed });
   }
 
+  // After payment, follow the order until every post is done, then load the report.
+  const [followed, setFollowed] = useState<Order | null>(null);
+  useEffect(() => {
+    if (phase.name === "pay") setFollowed(phase.order);
+  }, [phase]);
+  useEffect(() => {
+    if (!followed) return;
+    let live = true;
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const o = await api.order(followed.id, followed.token);
+        if (!live) return;
+        if (o.progress && (o.status === "confirmed" || o.stage)) setPhase({ name: "running", done: o.progress.done, total: o.progress.total });
+        if (o.stage === "done") {
+          const r = await api.reportResult(followed.id, followed.token);
+          if (!live) return;
+          setFollowed(null);
+          setPhase({ name: "results", rows: r.rows, failed: r.failed });
+        } else if (o.status === "expired" || o.status === "failed") {
+          setFollowed(null);
+          setPhase({ name: "form" });
+          setError("The payment request expired. Start again.");
+        }
+      } catch {
+        // Keep trying: a dropped request should not end the report.
+      } finally {
+        busy = false;
+      }
+    };
+    void tick();
+    const t = setInterval(tick, 3000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [followed]);
+
+  if (phase.name === "pay") return <ReportPay order={phase.order} count={filled.length} onCancel={() => { setFollowed(null); setPhase({ name: "form" }); }} toast={toast} />;
+
   if (phase.name === "running") {
-    const total = filled.length;
+    const total = phase.total;
     return (
       <div className="mx-auto max-w-[640px] py-10">
         <h1 className="font-display text-[34px] font-bold tracking-[-0.03em] text-white">Checking {total} posts</h1>
         <p className="mt-2 text-[15px] text-mute">Reading each post, pulling prices and writing receipts.</p>
         <div className="mt-8 h-2 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={phase.done}>
-          <div className="h-full rounded-full bg-teal transition-[width] duration-500" style={{ width: `${((phase.done + 1) / total) * 100}%` }} />
+          <div className="h-full rounded-full bg-teal transition-[width] duration-500" style={{ width: `${(phase.done / (total || 1)) * 100}%` }} />
         </div>
         <p className="mt-3 text-[13px] text-dim">
-          Post {phase.done + 1} of {total}
+          {phase.done} of {total} posts done
         </p>
       </div>
     );
@@ -119,16 +170,72 @@ export function Report() {
             {error}
           </p>
         )}
-        <Btn size="lg" block className="mt-5" disabled={filled.length === 0} onClick={() => void run()} iconRight={<ArrowRight size={16} />}>
+        <Btn size="lg" block className="mt-5" loading={creating} disabled={filled.length === 0} onClick={() => void run()} iconRight={<ArrowRight size={16} />}>
           {filled.length ? `Check ${filled.length} post${filled.length === 1 ? "" : "s"}` : "Check posts"}
         </Btn>
       </Card>
-      {process.env.NODE_ENV !== "production" && <p className="mt-6 text-center text-[12px] text-faint">Demo: add “deleted” to one link to see a failed post.</p>}
     </div>
   );
 }
 
-function Results({ rows, failed, handle, onAdd, toast }: { rows: Receipt[]; failed: string | null; handle: string; onAdd: () => void; toast: ReturnType<typeof useToast> }) {
+function ReportPay({ order, count, onCancel, toast }: { order: Order; count: number; onCancel: () => void; toast: ReturnType<typeof useToast> }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Date.parse(order.pay.expires_at) - now;
+  return (
+    <div className="mx-auto max-w-[760px]">
+      <PageTitle title="Pay to check your posts" sub={`${count} post${count === 1 ? "" : "s"}. Scan with any Zcash wallet that sends shielded payments.`} />
+      <div className="mt-8 grid items-start gap-5 md:grid-cols-[300px_1fr]">
+        <Card className="p-5">
+          <div className="mx-auto aspect-square w-full max-w-[240px] overflow-hidden rounded-2xl bg-white p-2.5">
+            <QrCode value={order.pay.zip321_uri} />
+          </div>
+          <Btn block size="lg" className="mt-4" icon={<Wallet size={16} />} variant="pay" href={order.pay.zip321_uri}>
+            Open in wallet
+          </Btn>
+        </Card>
+        <Card className="p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[12px] text-mute">Amount</p>
+              <p className="mt-1 text-[30px] font-bold leading-none text-white">
+                {Number(order.pay.amount_zec).toFixed(4)} <span className="text-[16px] font-semibold text-mute">ZEC</span>
+              </p>
+              <p className="mt-1.5 text-[12px] text-dim">about ${order.pay.usd}</p>
+            </div>
+            <Chip icon={<Clock size={12} />}>Expires in {countdown(left)}</Chip>
+          </div>
+          <p className="mt-6 text-[13px] text-mute">Send to this address</p>
+          <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-surface-2 py-1.5 pl-4 pr-1.5">
+            <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{middle(order.pay.address, 14, 12)}</code>
+            <button
+              type="button"
+              aria-label="Copy address"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(order.pay.address);
+                } catch {}
+                toast({ text: "Address copied" });
+              }}
+              className="grid size-9 place-items-center rounded-full text-mute transition-colors hover:bg-white/10 hover:text-ink"
+            >
+              <Copy size={16} />
+            </button>
+          </div>
+          <p className="mt-5 text-[13px] text-mute">We start as soon as the payment has enough confirmations.</p>
+        </Card>
+      </div>
+      <Btn variant="link" className="mt-6" onClick={onCancel}>
+        Cancel and edit the posts
+      </Btn>
+    </div>
+  );
+}
+
+function Results({ rows, failed, handle, onAdd, toast }: { rows: Receipt[]; failed: Failed[]; handle: string; onAdd: () => void; toast: ReturnType<typeof useToast> }) {
   const hits = rows.filter((r) => r.verdict === "called").length;
   const avg = rows.reduce((a, r) => a + r.result, 0) / (rows.length || 1);
   const best = [...rows].sort((a, b) => b.result - a.result)[0];
@@ -142,22 +249,24 @@ function Results({ rows, failed, handle, onAdd, toast }: { rows: Receipt[]; fail
 
   return (
     <div>
-      {failed && (
+      {failed.length > 0 && (
         <div className="mb-8 rounded-[22px] bg-[#2d2410]/70 p-5">
           <p className="flex items-center gap-2 text-[16px] font-semibold text-white">
             <CircleAlert size={18} className="text-warn" />
-            {rows.length} of {rows.length + 1} posts checked
+            {rows.length} of {rows.length + failed.length} posts checked
           </p>
-          <p className="mt-1 text-[13px] text-mute">One post could not be read. You were not charged for it.</p>
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-surface/70 px-4 py-3">
-            <div>
-              <p className="text-[14px] font-semibold text-white">{failed}</p>
-              <p className="text-[12px] text-mute">This post was deleted. {PRICE} ZEC goes back to you.</p>
+          <p className="mt-1 text-[13px] text-mute">{failed.length === 1 ? "One post" : `${failed.length} posts`} could not be read. You were not charged for {failed.length === 1 ? "it" : "them"}.</p>
+          {failed.map((f) => (
+            <div key={f.link} className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-surface/70 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-semibold text-white">{f.link}</p>
+                <p className="text-[12px] text-mute">{f.reason} {PRICE} ZEC goes back to you.</p>
+              </div>
+              <Btn size="sm" variant="secondary" href="/check">
+                Use screenshot
+              </Btn>
             </div>
-            <Btn size="sm" variant="secondary" href="/check">
-              Use screenshot
-            </Btn>
-          </div>
+          ))}
           <div className="mt-4 flex flex-wrap gap-3">
             <Btn size="sm" onClick={() => document.getElementById("report-table")?.scrollIntoView({ behavior: "smooth" })}>
               See report for {rows.length} posts
@@ -205,7 +314,7 @@ function Results({ rows, failed, handle, onAdd, toast }: { rows: Receipt[]; fail
         <ul>
           {rows.map((r) => (
             <li key={r.id}>
-              <Link href={`/receipts/${r.id}`} className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-2xl px-4 py-3.5 transition-colors hover:bg-white/[0.04] md:grid-cols-[2fr_0.8fr_0.8fr_0.8fr_1fr]">
+              <Link href={receiptHref(r)} className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-2xl px-4 py-3.5 transition-colors hover:bg-white/[0.04] md:grid-cols-[2fr_0.8fr_0.8fr_0.8fr_1fr]">
                 <span className="truncate text-[14px] font-semibold text-white">
                   ${r.coin.symbol} {r.direction === "short" ? "" : "to "}
                   {r.targetLabel}

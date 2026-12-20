@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, CircleCheck, FileText, Hash, Upload, Wallet } from "lucide-react";
-import { SEED_RECEIPTS, ledgerEntry } from "@/lib/app/data";
+import { api, ApiError } from "@/lib/app/api";
 import { dayShort, mult } from "@/lib/app/format";
+import { receiptHref } from "@/lib/app/story";
 import { actions } from "@/lib/app/store";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
@@ -27,34 +28,33 @@ export function RestoreFlow() {
     setResult({ ok: list });
   };
 
-  async function readFile(file: File | undefined) {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".json")) return fail({ kind: "file", title: "This is not a mockme file", body: `${file.name}. We expected the .json file you saved from Settings.` });
+  /** The backend checks every hash against the ledger. We only show what it decides. */
+  async function ask(kind: Problem["kind"], req: Parameters<typeof api.restore>[0]) {
     try {
-      const data = JSON.parse(await file.text()) as { app?: string; receipts?: Receipt[] };
-      if (data.app !== "mockme" || !Array.isArray(data.receipts)) throw new Error("shape");
-      const bad = data.receipts.find((r) => !r || typeof r.id !== "number" || ledgerEntry(r.id).hash !== r.hash);
-      if (bad) return fail({ kind: "file", title: "This receipt was changed", body: `The hash does not match ledger entry #${bad.id}.`, tampered: true });
-      done(data.receipts);
-    } catch {
-      fail({ kind: "file", title: "This is not a mockme file", body: `${file.name}. We expected the .json file you saved from Settings.` });
+      const r = await api.restore(req);
+      if (r.problem) return fail({ kind, title: r.problem.title, body: r.problem.body, tampered: !!r.problem.tampered });
+      done(r.ok);
+    } catch (e) {
+      fail({ kind, title: e instanceof ApiError && e.unavailable ? "Restore is not available yet" : "We could not check that", body: e instanceof ApiError ? e.message : "Try again in a moment." });
     }
   }
 
-  function findId() {
-    const n = Number(id.replace(/[^0-9]/g, ""));
-    const hit = n ? SEED_RECEIPTS.find((r) => r.id === n) : undefined;
-    if (!hit) return fail({ kind: "id", title: "Receipt ID not found", body: `There is no ledger entry #${n || id.trim() || "…"} yet.` });
-    done([hit]);
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    const notMockme = { kind: "file" as const, title: "This is not a mockme file", body: `${file.name}. We expected the .json file you saved from Settings.` };
+    if (!file.name.toLowerCase().endsWith(".json")) return fail(notMockme);
+    let data: { app?: string; receipts?: unknown };
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      return fail(notMockme);
+    }
+    if (data.app !== "mockme" || !Array.isArray(data.receipts)) return fail(notMockme);
+    await ask("file", { kind: "file", file: data });
   }
 
-  function readMemo() {
-    if (/tamper|changed/i.test(memo)) return fail({ kind: "memo", title: "This receipt was changed", body: "The hash does not match ledger entry #4127.", tampered: true });
-    const ids = [...new Set((memo.match(/\d{4}/g) ?? []).map(Number))];
-    const found = ids.map((n) => SEED_RECEIPTS.find((r) => r.id === n)).filter(Boolean) as Receipt[];
-    if (!found.length) return fail({ kind: "memo", title: "We could not read that memo", body: "A mockme memo starts with “mockme:” and lists ledger numbers, like mockme:4127." });
-    done(found);
-  }
+  const findId = () => void ask("id", { kind: "id", value: id.trim() });
+  const readMemo = () => void ask("memo", { kind: "memo", value: memo.trim() });
 
   if (result && "ok" in result) {
     return (
@@ -71,7 +71,7 @@ export function RestoreFlow() {
         <p className="mt-3 text-[15px] text-mute">{result.ok.length === 1 ? "It matches" : `All ${result.ok.length} match`} the public ledger. They are saved on this device now.</p>
         <Card className="mt-7 divide-y divide-white/[0.05] px-2">
           {result.ok.map((r) => (
-            <Link key={r.id} href={`/receipts/${r.id}`} className="flex items-center gap-3 rounded-xl px-3 py-3.5 transition-colors hover:bg-white/[0.04]">
+            <Link key={r.id} href={receiptHref(r)} className="flex items-center gap-3 rounded-xl px-3 py-3.5 transition-colors hover:bg-white/[0.04]">
               <CallerAvatar name={r.caller} size={38} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-semibold text-white">@{r.caller}</span>

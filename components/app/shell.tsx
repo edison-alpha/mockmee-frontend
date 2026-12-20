@@ -7,7 +7,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Plus, Search, SlidersHorizontal, PanelLeft, WifiOff } from "lucide-react";
 import { Logo, LogoMark } from "@/components/logo";
-import { SEED_RECEIPTS } from "@/lib/app/data";
+import { api } from "@/lib/app/api";
+import { receiptHref } from "@/lib/app/story";
+import { useApi } from "@/lib/app/use-api";
 import { BOTTOM_NAV, NAV, RESTORE_ITEM, SETTINGS_ITEM, isActive, type NavItem } from "@/lib/app/nav";
 import { RAIL_KEY, markRailCollapsed } from "@/lib/app/rail";
 import { hydrate, useApp } from "@/lib/app/store";
@@ -197,6 +199,7 @@ function useHideOnScroll(): boolean {
 
 function Topbar({ onSearch }: { onSearch: () => void }) {
   const pathname = usePathname();
+  const network = useApi("health", api.health);
   const router = useRouter();
   const hidden = useHideOnScroll();
   const root = PHONE_ROOTS.includes(pathname);
@@ -223,7 +226,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
         <div className="flex items-center justify-end gap-2 phone:flex-1">
           <span className="hidden items-center gap-2 px-1 text-[13px] font-medium text-ink-2 min-[1000px]:inline-flex">
             <Image src="/landing/zec.svg" alt="" width={24} height={24} className="size-6 rounded-full" unoptimized />
-            Zcash testnet · demo
+            {network.data ? `Zcash ${network.data.network.split(":")[1] ?? network.data.network}` : "Zcash"}
           </span>
           {pathname !== "/check" && (
             <Btn href="/check" size="sm" icon={<Plus size={15} strokeWidth={2.4} />} className="phone:hidden">
@@ -284,15 +287,22 @@ function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void })
   useEffect(() => {
     if (open) setQ("");
   }, [open]);
+  // Wait for a pause in typing before asking the backend.
+  const [dq, setDq] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDq(q.trim().replace(/^[@#]/, "")), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const remote = useApi(dq ? `search:${dq}` : null, () => api.search(dq));
   const results = useMemo(() => {
-    const pool = [...mine, ...SEED_RECEIPTS.filter((r) => !mine.some((m) => m.id === r.id))];
     const t = q.trim().toLowerCase().replace(/^[@#]/, "");
-    if (!t) return pool.slice(0, 5);
-    return pool.filter((r) => r.caller.toLowerCase().includes(t) || String(r.id).includes(t) || r.coin.symbol.toLowerCase().includes(t) || r.text.toLowerCase().includes(t)).slice(0, 8);
-  }, [q, mine]);
-  function go(id: number) {
+    const own = t ? mine.filter((r) => r.caller.toLowerCase().includes(t) || String(r.id).includes(t) || r.coin.symbol.toLowerCase().includes(t) || r.text.toLowerCase().includes(t)) : mine;
+    const rest = (remote.data ?? []).filter((r) => !own.some((m) => m.id === r.id));
+    return [...own, ...rest].slice(0, 8);
+  }, [q, mine, remote.data]);
+  function go(r: { id: number; accessKey?: string }) {
     onClose();
-    router.push(`/receipts/${id}`);
+    router.push(receiptHref(r));
   }
   return (
     <Modal open={open} onClose={onClose} label="Search receipts">
@@ -304,7 +314,7 @@ function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void })
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              if (results[0]) go(results[0].id);
+              if (results[0]) go(results[0]);
               else toast({ text: "No receipt matches that", tone: "warn" });
             }
           }}
@@ -316,7 +326,7 @@ function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void })
       <ul className="mt-3 max-h-[320px] space-y-1 overflow-auto">
         {results.map((r) => (
           <li key={r.id}>
-            <button type="button" onClick={() => go(r.id)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]">
+            <button type="button" onClick={() => go(r)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]">
               <CallerAvatar name={r.caller} size={34} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-semibold text-white">@{r.caller}</span>
@@ -328,7 +338,7 @@ function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void })
             </button>
           </li>
         ))}
-        {results.length === 0 && <li className="px-3 py-6 text-center text-[14px] text-mute">Nothing matches “{q}”.</li>}
+        {results.length === 0 && <li className="px-3 py-6 text-center text-[14px] text-mute">{remote.loading ? "Searching…" : q.trim() ? `Nothing matches “${q}”.` : "Search by caller, ledger number or coin."}</li>}
       </ul>
     </Modal>
   );

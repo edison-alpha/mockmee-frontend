@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Coins, LayoutGrid, List } from "lucide-react";
 import { MemeIcon } from "./nav-icons";
-import { useApp } from "@/lib/app/store";
-import { SEED_RECEIPTS, isVerified } from "@/lib/app/data";
+import { api, sparkFor, type Sort, type TopCaller } from "@/lib/app/api";
 import { dayTime, mult, pct } from "@/lib/app/format";
-import { sparkFor } from "@/lib/app/prices";
+import { receiptHref } from "@/lib/app/story";
+import { useApi } from "@/lib/app/use-api";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
 import { CallerAvatar, CoinMark, Handle, tileFor } from "./bits";
@@ -20,39 +20,22 @@ import { PageTitle, Segmented } from "./ui";
 const TABS = ["Latest", "Called it", "Missed", "Biggest gains", "Most checked"] as const;
 type Tab = (typeof TABS)[number];
 
-type Ranked = { caller: string; avg: number; calls: number; best: Receipt };
-const TOP: Ranked[] = (() => {
-  const by = new Map<string, Receipt[]>();
-  for (const r of SEED_RECEIPTS) by.set(r.caller, [...(by.get(r.caller) ?? []), r]);
-  return [...by.entries()]
-    .map(([caller, list]) => ({ caller, calls: list.length, avg: list.reduce((a, r) => a + r.result, 0) / list.length, best: [...list].sort((a, b) => b.result - a.result)[0] }))
-    .sort((a, b) => b.avg - a.avg)
-    .slice(0, 10);
-})();
-const checks = (r: Receipt) => ((r.seed * 2654435761) >>> 0) % 900;
+const SORT: Record<Tab, Sort> = { Latest: "latest", "Called it": "latest", Missed: "latest", "Biggest gains": "gain", "Most checked": "checked" };
 
 const callLine = (r: Receipt) => (r.coin.kind === "meme" ? `$${r.coin.symbol} ${r.targetLabel}` : `$${r.coin.symbol} ${r.direction === "short" ? "" : "to "}${r.targetLabel}`);
 
 export function Explore() {
-  const mine = useApp((s) => s.receipts);
   const [tab, setTab] = useState<Tab>("Latest");
   const [kind, setKind] = useState<"all" | "native" | "meme">("all");
   const [view, setView] = useState<"list" | "grid">("list");
   const rail = useRef<HTMLDivElement>(null);
 
-  const rows = useMemo(() => {
-    let list = [...mine.filter((r) => r.published), ...SEED_RECEIPTS.filter((r) => !mine.some((m) => m.id === r.id))].filter((r) => (kind === "all" ? true : r.coin.kind === kind));
-    if (tab === "Called it") list = list.filter((r) => r.verdict === "called");
-    if (tab === "Missed") list = list.filter((r) => r.verdict === "missed");
-    const by = {
-      Latest: (a: Receipt, b: Receipt) => +new Date(b.postedAt) - +new Date(a.postedAt),
-      "Called it": (a: Receipt, b: Receipt) => +new Date(b.postedAt) - +new Date(a.postedAt),
-      Missed: (a: Receipt, b: Receipt) => +new Date(b.postedAt) - +new Date(a.postedAt),
-      "Biggest gains": (a: Receipt, b: Receipt) => b.result - a.result,
-      "Most checked": (a: Receipt, b: Receipt) => checks(b) - checks(a),
-    }[tab];
-    return [...list].sort(by);
-  }, [tab, kind, mine]);
+  const topQ = useApi("top-callers", api.topCallers);
+  const listQ = useApi(`explore:${tab}:${kind}`, () =>
+    api.receipts({ kind: kind === "all" ? undefined : kind, sort: SORT[tab], verdict: tab === "Called it" ? "called" : tab === "Missed" ? "missed" : undefined }),
+  );
+  const rows: Receipt[] = listQ.data ?? [];
+  const TOP: TopCaller[] = topQ.data ?? [];
 
   const [edge, setEdge] = useState({ l: false, r: true });
   const onRail = () => {
@@ -84,15 +67,16 @@ export function Explore() {
         </div>
         <div className="relative mt-5">
         <div ref={rail} onScroll={onRail} className="app-scroll hover-scroll flex snap-x gap-4 overflow-x-auto pb-3">
+          {TOP.length === 0 && <p className="py-10 text-[14px] text-mute">{topQ.loading ? "Loading top callers…" : "No top callers yet. A caller needs at least 3 public calls to be ranked."}</p>}
           {TOP.map((t, i) => {
             const r = t.best;
             return (
-            <Link key={t.caller} href={`/receipts/${r.id}`} className="group w-[168px] shrink-0 snap-start">
+            <Link key={t.caller} href={receiptHref(r)} className="group w-[168px] shrink-0 snap-start">
               <div className={cn("relative grid aspect-square place-items-center rounded-[22px] bg-gradient-to-br transition-transform duration-300 group-hover:-translate-y-1", tileFor(r.caller, i).bg)}>
                 <span className="absolute left-3 top-3 rounded-full bg-black/40 px-2 py-0.5 text-[11px] font-semibold text-white">#{i + 1}</span>
                 <CallerAvatar name={r.caller} index={i} size={96} className="!bg-none" />
               </div>
-              <p className="mt-3 text-[14px] font-semibold text-white"><Handle name={r.caller} verified={isVerified(r.caller)} /></p>
+              <p className="mt-3 text-[14px] font-semibold text-white"><Handle name={r.caller} verified={t.xVerified} /></p>
               <p className="mt-1 flex items-baseline gap-2">
                 <b className="text-[20px] font-bold text-white">{mult(t.avg)}</b>
                 <span className={cn("text-[13px] font-medium", t.avg >= 1 ? "text-up" : "text-down")}>{pct((t.avg - 1) * 100, 0)}</span>
@@ -135,7 +119,9 @@ export function Explore() {
         </div>
 
         {rows.length === 0 ? (
-          <p className="py-16 text-center text-[15px] text-mute">No receipts match that filter yet.</p>
+          <p className="py-16 text-center text-[15px] text-mute">
+            {listQ.loading ? "Loading receipts…" : listQ.error ? (listQ.error.unavailable || listQ.error.notFound ? "Explore is not available yet. The backend does not serve receipts yet." : listQ.error.message) : "No receipts match that filter yet."}
+          </p>
         ) : view === "list" ? (
           <div className="mt-2">
             <div className="hidden grid-cols-[2.2fr_1fr_1.3fr_0.8fr_0.9fr] gap-4 px-4 py-3 text-[12px] text-dim lg:grid">
@@ -148,12 +134,12 @@ export function Explore() {
             <ul>
               {rows.map((r) => (
                 <li key={r.id}>
-                  <Link href={`/receipts/${r.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 rounded-2xl px-4 py-3.5 transition-colors hover:bg-surface lg:grid-cols-[2.2fr_1fr_1.3fr_0.8fr_0.9fr]">
+                  <Link href={receiptHref(r)} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 rounded-2xl px-4 py-3.5 transition-colors hover:bg-surface lg:grid-cols-[2.2fr_1fr_1.3fr_0.8fr_0.9fr]">
                     <span className="flex min-w-0 items-center gap-3.5">
                       <CallerAvatar name={r.caller} size={44} />
                       <span className="min-w-0">
                         <span className="block truncate text-[15px] font-semibold text-white">
-                          <Handle name={r.caller} verified={isVerified(r.caller)} className="align-middle" /> <span className="font-normal text-mute-2">{callLine(r)}</span>
+                          <Handle name={r.caller} verified={r.xVerified} className="align-middle" /> <span className="font-normal text-mute-2">{callLine(r)}</span>
                         </span>
                         <span className="mt-1 flex items-center gap-1.5 text-[12px] text-mute">
                           <CoinMark symbol={r.coin.symbol} kind={r.coin.kind} size={14} />
@@ -163,7 +149,7 @@ export function Explore() {
                       </span>
                     </span>
                     <span className="hidden text-[13px] text-mute lg:block">{dayTime(r.postedAt)}</span>
-                    <Spark className="hidden lg:block" values={sparkFor(r)} up={r.result >= 1} />
+                    {sparkFor(r) ? <Spark className="hidden lg:block" values={sparkFor(r)!} up={r.result >= 1} /> : <span className="hidden lg:block" />}
                     <span className={cn("text-right text-[20px] font-bold lg:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
                     <span className="hidden lg:block">
                       <VerdictChip verdict={r.verdict} />
@@ -177,11 +163,11 @@ export function Explore() {
           <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((r) => (
               <li key={r.id}>
-                <Link href={`/receipts/${r.id}`} className="block rounded-[22px] bg-surface p-5 transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-surface-2">
+                <Link href={receiptHref(r)} className="block rounded-[22px] bg-surface p-5 transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-surface-2">
                   <div className="flex items-center gap-3">
                     <CallerAvatar name={r.caller} size={38} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[14px] font-semibold text-white"><Handle name={r.caller} verified={isVerified(r.caller)} /></p>
+                      <p className="text-[14px] font-semibold text-white"><Handle name={r.caller} verified={r.xVerified} /></p>
                       <p className="truncate text-[12px] text-mute">{callLine(r)}</p>
                     </div>
                     <VerdictChip verdict={r.verdict} />

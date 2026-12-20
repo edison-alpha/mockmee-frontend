@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { buildSeries, rng, type Series } from "@/lib/app/prices";
+import { api } from "@/lib/app/api";
+import { indexSeries, type Series } from "@/lib/app/series";
+import { useApi } from "@/lib/app/use-api";
 import { dayShort, dayTime, pct } from "@/lib/app/format";
 import { price } from "@/lib/app/price-label";
 import type { Receipt } from "@/lib/app/types";
@@ -14,9 +16,29 @@ function path(pts: { x: number; y: number }[]) {
 
 /* ---------- compact chart used on receipt cards ---------- */
 
+/** Real price points for one receipt, from the backend. */
+export function useSeries(receipt: Receipt) {
+  const q = useApi(`series:${receipt.id}:${receipt.accessKey ?? ""}`, () => api.series(receipt.id, receipt.accessKey));
+  const series = useMemo(() => (q.data ? indexSeries(q.data, receipt) : null), [q.data, receipt]);
+  return { series, loading: q.loading, error: q.error };
+}
+
+function NoChart({ loading, className }: { loading: boolean; className?: string }) {
+  return (
+    <div className={cn("grid h-[130px] w-full place-items-center rounded-xl bg-white/[0.03] text-[12px] text-dim", loading && "animate-pulse", className)}>
+      {loading ? null : "Price chart not available yet"}
+    </div>
+  );
+}
+
 export function MiniChart({ receipt, className }: { receipt: Receipt; className?: string }) {
+  const { series, loading } = useSeries(receipt);
+  if (!series) return <NoChart loading={loading} className={className} />;
+  return <MiniChartView receipt={receipt} s={series} className={className} />;
+}
+
+function MiniChartView({ receipt, s, className }: { receipt: Receipt; s: Series; className?: string }) {
   const uid = useId().replace(/:/g, "");
-  const s = useMemo(() => buildSeries(receipt, 120), [receipt]);
   const W = 400;
   const H = 130;
   const padY = 14;
@@ -84,15 +106,19 @@ export const RANGES: { value: Range; label: string }[] = [
 ];
 
 export function PriceChart({ receipt, range }: { receipt: Receipt; range: Range }) {
+  const { series, loading } = useSeries(receipt);
+  if (!series) return <NoChart loading={loading} className="h-[360px]" />;
+  return <PriceChartView receipt={receipt} range={range} series={series} />;
+}
+
+function PriceChartView({ receipt, range, series }: { receipt: Receipt; range: Range; series: Series }) {
   const uid = useId().replace(/:/g, "");
-  const series = useMemo<Series>(() => buildSeries(receipt, 260), [receipt]);
   const wrap = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
 
   const W = 1000;
   const H = 360;
-  const VOL = 46;
-  const plotH = H - VOL - 22;
+  const plotH = H - 22;
   const padL = 16;
   const padR = 64;
 
@@ -132,15 +158,6 @@ export function PriceChart({ receipt, range }: { receipt: Receipt; range: Range 
   const lowIn = series.lowIndex >= first;
   const deadlineT = new Date(receipt.deadline).getTime();
   const deadlineIn = deadlineT >= tMin && deadlineT <= tMax + 1;
-
-  const vol = useMemo(() => {
-    const r = rng(receipt.seed * 3 + 1);
-    return pts.map((_, i) => {
-      const bump = Math.abs(i - ci) < 8 ? 2.2 : 1;
-      return (0.25 + r() * 0.55) * bump;
-    });
-  }, [pts, receipt.seed, ci]);
-  const vmax = Math.max(...vol);
 
   const grid = [0, 1, 2, 3, 4, 5].map((i) => lo + ((hi - lo) * i) / 5);
   const xTicks = [0, 1, 2, 3, 4].map((i) => tMin + ((tMax - tMin) * i) / 4);
@@ -206,10 +223,6 @@ export function PriceChart({ receipt, range }: { receipt: Receipt; range: Range 
           <line x1={X(deadlineT)} x2={X(deadlineT)} y1="22" y2={plotH} stroke="#f5b942" strokeOpacity="0.8" strokeDasharray="3 4" />
         )}
 
-        {/* volume */}
-        {vol.map((v, i) => (
-          <rect key={i} x={xy[i].x - 1.4} width="2.8" y={H - 22 - (v / vmax) * VOL} height={(v / vmax) * VOL} rx="1" fill="#fff" fillOpacity={i >= ci ? 0.16 : 0.09} />
-        ))}
         {xTicks.map((t) => (
           <text key={t} x={X(t)} y={H - 2} fill="#6e6e6e" fontSize="11" textAnchor="middle">
             {dayShort(new Date(t).toISOString())}

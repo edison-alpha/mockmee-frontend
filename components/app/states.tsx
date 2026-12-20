@@ -1,6 +1,8 @@
 "use client";
 
-import { Compass, FileX, RefreshCw, ShieldCheck, WifiOff, CloudOff } from "lucide-react";
+import { Compass, FileX, Lock, RefreshCw, ShieldCheck, WifiOff, CloudOff } from "lucide-react";
+import { api } from "@/lib/app/api";
+import { useApi } from "@/lib/app/use-api";
 import { Btn, Card, EmptyState } from "./ui";
 import { Dot } from "./ui";
 
@@ -40,6 +42,8 @@ export function Offline() {
 }
 
 export function ServiceUnavailable({ onRetry }: { onRetry?: () => void }) {
+  const health = useApi("health", api.health);
+  const h = health.data;
   return (
     <div>
       <EmptyState
@@ -58,9 +62,9 @@ export function ServiceUnavailable({ onRetry }: { onRetry?: () => void }) {
         }
       />
       <Card className="mx-auto max-w-md divide-y divide-white/[0.05] px-5">
-        <Status name="Zcash network" state="Online" tone="ok" />
-        <Status name="AI through Overpay" state="Down" tone="bad" />
-        <Status name="Price data from CoinGecko" state="Working" tone="ok" />
+        <Status name="mockme backend" state={health.loading ? "Checking" : h ? "Online" : "Not reachable"} tone={h ? "ok" : "bad"} />
+        <Status name="Zcash payments" state={health.loading ? "Checking" : h?.checkout_enabled ? "Working" : "Not ready"} tone={h?.checkout_enabled ? "ok" : "bad"} />
+        <Status name="Price data from CoinGecko" state={health.loading ? "Checking" : h?.pricing_configured ? "Working" : "Not ready"} tone={h?.pricing_configured ? "ok" : "bad"} />
       </Card>
     </div>
   );
@@ -75,5 +79,20 @@ function Status({ name, state, tone }: { name: string; state: string; tone: "ok"
         {state}
       </span>
     </div>
+  );
+}
+
+export function PrivateReceipt() {
+  return (
+    <EmptyState
+      icon={<Lock size={26} />}
+      title="This receipt is private"
+      body="Its owner chose not to list it. Open the full link they shared, the one with the key at the end, or ask them for it."
+      action={
+        <Btn href="/verify" variant="secondary" icon={<ShieldCheck size={16} />}>
+          Verify a receipt
+        </Btn>
+      }
+    />
   );
 }

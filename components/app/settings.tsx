@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Download, Plus, Trash2 } from "lucide-react";
+import { api } from "@/lib/app/api";
 import { actions, useApp } from "@/lib/app/store";
+import { useApi } from "@/lib/app/use-api";
 import { cn } from "@/lib/utils";
 import { exportReceipts } from "./my-receipts";
 import { Btn, Card, Dot, Field, Modal, PageTitle, Switch, useToast } from "./ui";
@@ -11,6 +13,7 @@ export function Settings() {
   const toast = useToast();
   const receipts = useApp((s) => s.receipts);
   const settings = useApp((s) => s.settings);
+  const health = useApi("health", api.health);
   const [memo, setMemo] = useState(settings.memoAddress);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => setMemo(settings.memoAddress), [settings.memoAddress]);
@@ -71,7 +74,7 @@ export function Settings() {
 
         <Card className="divide-y divide-white/[0.05] px-6">
           {[
-            ["Zcash network", "Testnet · demo", "Simulated"],
+            ["Zcash network", health.data?.network.split(":").at(-1), health.data ? "Online" : health.loading ? "Checking…" : "Unavailable"],
             ["AI through Overpay", "", "Working"],
             ["Price data from CoinGecko", "", "Working"],
           ].map(([name, note, state]) => (
@@ -80,7 +83,7 @@ export function Settings() {
                 {name}
                 {note && <span className="ml-2 text-mute">{note}</span>}
               </span>
-              <span className="inline-flex items-center gap-2 text-up">
+              <span className={cn("inline-flex items-center gap-2", state === "Online" || state === "Working" ? "text-up" : "text-mute")}>
                 <Dot />
                 {state}
               </span>

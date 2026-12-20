@@ -2,22 +2,29 @@
 
 import { AnimatePresence, m } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleAlert, CircleCheck, Eye, ImageIcon, Info, Link2, Lock, Type, Upload } from "lucide-react";
-import { COINS } from "@/lib/app/data";
+import { AsciiReceipt } from "./ascii-receipt";
+import { api, ApiError } from "@/lib/app/api";
+import { parseLink, type Mode } from "@/lib/app/check";
 import { dayLong, dayTime, usd } from "@/lib/app/format";
-import { createPayment, makeReceipt, parseLink, readPost, usdOf, type Mode } from "@/lib/app/mock";
-import { actions, useApp } from "@/lib/app/store";
+import { actions, paymentFrom, useApp } from "@/lib/app/store";
+import { useApi } from "@/lib/app/use-api";
 import type { Coin, ParseResult, Parsed } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
-import { CoinMark } from "./bits";
-import { ReceiptCard } from "./receipt-card";
+import { CallerAvatar, CoinMark } from "./bits";
 import { ServiceUnavailable } from "./states";
 import { Btn, Card, Chip, Field, PageTitle, Segmented, Skeleton, Switch, TextArea } from "./ui";
 
 type Phase = "idle" | "reading" | "result" | "down";
 
-const SAMPLE_OCR = "$ZEC breaks $1,000 this week. Loaded my bag.";
+/** "2026-12-18 14:02" (UTC) to an ISO string. Null when it is not a real time. */
+function toIso(v: string): string | null {
+  const m = v.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/);
+  if (!m) return null;
+  const t = Date.parse(`${m[1]}T${m[2]}:00Z`);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
 
 export function NewCheck() {
   const router = useRouter();
@@ -27,7 +34,13 @@ export function NewCheck() {
   const [link, setLink] = useState("");
   const [text, setText] = useState("");
   const [shot, setShot] = useState<{ name: string; size: string } | null>(null);
-  const [postedAt, setPostedAt] = useState("2026-12-18 14:02");
+  const [postedAt, setPostedAt] = useState("");
+  const [readId, setReadId] = useState("");
+  const [edited, setEdited] = useState<string[]>([]);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const quote = useApi("quote", api.quote);
   const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<ParseResult | null>(null);
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -45,16 +58,29 @@ export function NewCheck() {
     setResult(null);
     setParsed(null);
     setEdit(null);
-    if (/\bdown\b/i.test(input) && process.env.NODE_ENV !== "production") {
-      await new Promise((r) => setTimeout(r, 800));
-      if (id === runId.current) setPhase("down");
+    setEdited([]);
+    setReadError(null);
+    const at = toIso(postedAt);
+    if (m !== "link" && !at) {
+      setPhase("idle");
+      setReadError("Add the time the post went up, like 2026-12-18 14:02 (UTC).");
       return;
     }
-    const res = await readPost(m, input);
-    if (id !== runId.current) return;
-    setResult(res);
-    if (res.status === "found" || res.status === "ambiguous") setParsed(res.parsed);
-    setPhase("result");
+    try {
+      const res = await api.read(m === "link" ? { kind: "x_url", value: input } : { kind: m === "shot" ? "ocr_text" : "text", value: input, posted_at: at! });
+      if (id !== runId.current) return;
+      setResult(res);
+      if (res.status === "found" || res.status === "ambiguous") {
+        setParsed(res.parsed);
+        setReadId(res.readId);
+      }
+      setPhase("result");
+    } catch (e) {
+      if (id !== runId.current) return;
+      if (e instanceof ApiError && e.unavailable) return setPhase("down");
+      setPhase("idle");
+      setReadError(e instanceof ApiError ? e.message : "Something went wrong. Try again.");
+    }
   }
 
   // Pasting a valid link reads it right away, like the design: no extra button.
@@ -84,13 +110,34 @@ export function NewCheck() {
   }
 
   const [publish, setPublish] = useState(false);
-  const draftReceipt = useMemo(() => (parsed ? makeReceipt({ parsed, memoAddress, publish }, 9000) : null), [parsed, memoAddress, publish]);
 
-  function pay() {
-    if (!parsed) return;
-    actions.setDraft({ parsed, memoAddress, publish });
-    actions.setPayment(createPayment());
-    router.push("/check/pay");
+  /** Applies one edit from the "Check what we found" cells and remembers which field changed. */
+  function change(next: Parsed, field: "direction" | "target" | "deadline") {
+    setParsed(next);
+    setEdited((e) => (e.includes(field) ? e : [...e, field]));
+  }
+
+  async function pay() {
+    if (!parsed || paying) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      const order = await api.createOrder({
+        read_id: readId,
+        confirmed: { coin: { symbol: parsed.coin.symbol, pair: parsed.coin.pair }, direction: parsed.direction, target_label: parsed.targetLabel, target_mult: String(parsed.targetMult), deadline: parsed.deadline },
+        edited_fields: edited,
+        publish,
+        return_address: memoAddress || null,
+      });
+      actions.setDraft({ parsed, readId, edited, memoAddress, publish });
+      actions.setPayment(paymentFrom(order));
+      router.push("/check/pay");
+    } catch (e) {
+      if (e instanceof ApiError && e.unavailable) setPhase("down");
+      else setPayError(e instanceof ApiError ? e.message : "Could not start the payment. Try again.");
+    } finally {
+      setPaying(false);
+    }
   }
 
   if (phase === "down") return <ServiceUnavailable onRetry={() => void run(mode, mode === "link" ? link : text)} />;
@@ -101,8 +148,8 @@ export function NewCheck() {
   return (
     <div>
       <PageTitle title="New check" sub="Paste one X post that calls ZEC or a meme coin paired with ZEC. We read it, you confirm, then you pay." />
-      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.35fr_1fr]">
-        <Card className="p-6 sm:p-7">
+      <div className={`mt-8 grid items-start gap-6 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]`}>
+        <Card className="min-w-0 p-6 sm:p-7">
           {/* step 1 */}
           <StepHead n={1} title="Paste the post" done={phase === "result" && found} />
           <Segmented
@@ -154,7 +201,8 @@ export function NewCheck() {
           {mode === "text" && (
             <div className="mt-5">
               <TextArea label="Text of the post" placeholder="Paste the text of one X post" value={text} onChange={(e) => setText(e.target.value)} />
-              <Btn className="mt-4" disabled={!text.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("text", text)} iconRight={<ArrowRight size={16} />}>
+              <Field className="mt-4" label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
+              <Btn className="mt-4" disabled={!text.trim() || !postedAt.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("text", text)} iconRight={<ArrowRight size={16} />}>
                 Read the post
               </Btn>
             </div>
@@ -166,7 +214,7 @@ export function NewCheck() {
                 <button type="button" onClick={() => fileRef.current?.click()} className="flex h-36 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-surface-2 text-mute ring-1 ring-inset ring-dashed ring-white/15 transition-colors hover:bg-surface-3 hover:text-ink">
                   <Upload size={22} />
                   <span className="text-[14px] font-medium">Upload a screenshot of the post</span>
-                  <span className="text-[12px] text-dim">PNG or JPG. The text is read on this device.</span>
+                  <span className="text-[12px] text-dim">PNG or JPG. The image stays on this device.</span>
                 </button>
               ) : (
                 <div className="space-y-4">
@@ -176,15 +224,15 @@ export function NewCheck() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium text-white">{shot.name}</p>
-                      <p className="text-[12px] text-mute">{shot.size} · text read on this device</p>
+                      <p className="text-[12px] text-mute">{shot.size} · stays on this device</p>
                     </div>
                     <Btn size="sm" variant="ghost" onClick={() => setShot(null)}>
                       Replace
                     </Btn>
                   </div>
-                  <TextArea label="Text we read, edit if wrong" value={text} onChange={(e) => setText(e.target.value)} />
-                  <Field label="Posted at (UTC)" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
-                  <Btn disabled={!text.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("shot", text)} iconRight={<ArrowRight size={16} />}>
+                  <TextArea label="Type the text shown in the screenshot" value={text} onChange={(e) => setText(e.target.value)} />
+                  <Field label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
+                  <Btn disabled={!text.trim() || !postedAt.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("shot", text)} iconRight={<ArrowRight size={16} />}>
                     Read the post
                   </Btn>
                 </div>
@@ -199,11 +247,12 @@ export function NewCheck() {
                   const f = e.target.files?.[0];
                   if (!f) return;
                   setShot({ name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB` });
-                  setText(SAMPLE_OCR);
                 }}
               />
             </div>
           )}
+
+          {readError && <Notice title="We could not read this post" body={readError} />}
 
           <div className="my-7 h-px bg-white/[0.06]" />
 
@@ -221,19 +270,10 @@ export function NewCheck() {
                 <m.div key="result" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                   {result.status === "invalid" && <Notice title="This is not a link to one post" body="Paste the full address of a single X post, like x.com/name/status/123…" />}
                   {result.status === "unreadable" && <Notice title="We could not open this post" body="The post may be deleted or private. Use the text or a screenshot instead." />}
-                  {result.status === "unpriced" && (
-                    <Notice title={`Found ${result.coin.symbol}, but it has no price to check`} body={`@${result.caller}: “${result.text}” ${result.reason}`} />
-                  )}
                   {result.status === "none" && (
                     <NoCall
                       caller={result.caller}
                       text={result.text}
-                      onTryZec={() => {
-                        const t = "$ZEC breaks $1,000 this week.";
-                        setMode("text");
-                        setText(t);
-                        void run("text", t);
-                      }}
                       onAnother={() => {
                         setLink("");
                         setText("");
@@ -247,13 +287,13 @@ export function NewCheck() {
                     <Ambiguous
                       result={result}
                       onPick={(coin) => {
-                        setParsed({ ...result.parsed, coin: { ...coin, pair: coin.pair } });
-                        setResult({ status: "found", parsed: { ...result.parsed, coin } });
+                        setParsed({ ...result.parsed, coin });
+                        setResult({ status: "found", parsed: { ...result.parsed, coin }, readId: result.readId, xVerified: result.xVerified });
                       }}
                       onNeither={() => setResult({ status: "none", caller: result.parsed.caller, text: result.parsed.text })}
                     />
                   )}
-                  {result.status === "found" && parsed && <Found parsed={parsed} setParsed={setParsed} edit={edit} setEdit={setEdit} />}
+                  {result.status === "found" && parsed && <Found parsed={parsed} change={change} edit={edit} setEdit={setEdit} />}
                 </m.div>
               )}
             </AnimatePresence>
@@ -264,7 +304,7 @@ export function NewCheck() {
               <div className="flex items-center justify-between rounded-2xl bg-surface-2 px-5 py-4 text-[14px]">
                 <span className="text-mute">You pay</span>
                 <span className="font-semibold text-white">
-                  0.02 TAZ <span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">Zcash testnet, payment simulated in this demo</span>
+                  {quote.data ? quote.data.amount_zec : "0.02"} ZEC {quote.data && <><span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">about ${quote.data.usd}</span></>}
                 </span>
               </div>
               <div className="mt-3 flex items-center justify-between gap-4 rounded-2xl bg-surface-2 px-5 py-4">
@@ -276,7 +316,8 @@ export function NewCheck() {
                 </div>
                 <Switch checked={publish} onChange={setPublish} label="Show this receipt on Explore" />
               </div>
-              <Btn size="lg" block className="mt-4" onClick={pay} iconRight={<ArrowRight size={16} />}>
+              {payError && <p className="mt-4 text-[13px] text-down">{payError}</p>}
+              <Btn size="lg" block className="mt-4" loading={paying} onClick={() => void pay()} iconRight={<ArrowRight size={16} />}>
                 Continue to payment
               </Btn>
               <p className="mt-4 flex items-center gap-2 text-[12px] text-dim">
@@ -287,23 +328,28 @@ export function NewCheck() {
           )}
         </Card>
 
-        <aside aria-label="Receipt preview" className="lg:sticky lg:top-8">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold text-white">On your receipt</h2>
-            <Chip icon={<span className="size-1.5 rounded-full bg-dim" />}>Live preview</Chip>
-          </div>
-          {draftReceipt && found ? (
-            <ReceiptCard receipt={draftReceipt} mode="preview" />
-          ) : (
-            <PreviewSkeleton reading={phase === "reading"} />
-          )}
-          <p className="mt-4 text-[12px] leading-relaxed text-dim">Numbers here are a preview. The final ones come from the minute the post went up.</p>
-          {showUsd && parsed && <p className="mt-1 text-[12px] text-dim">Call price {parsed.coin.unit === "usd" ? usd(parsed.callPrice) : `${parsed.callPrice} ZEC`}</p>}
-        </aside>
+        {(
+          <aside aria-label="Receipt preview" className="min-w-0 lg:sticky lg:top-8">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[14px] font-semibold text-white">On your receipt</h2>
+              <Chip icon={<span className="size-1.5 rounded-full bg-dim" />}>Live preview</Chip>
+            </div>
+            {parsed && found ? (
+              <CallPreview parsed={parsed} verified={!!(result && "xVerified" in result && result.xVerified)} />
+            ) : (
+              <div className="flex min-h-[420px] flex-col items-center justify-center rounded-[26px] border border-dashed border-white/10 bg-surface px-6 text-center">
+                <AsciiReceipt active={phase === "reading"} />
+                <p className="mt-6 text-[14px] font-semibold text-white">{phase === "reading" ? "Reading the post" : phase === "idle" ? "No receipt yet" : "Nothing to put on a receipt"}</p>
+                <p className="mt-1.5 max-w-[260px] text-[13px] leading-relaxed text-dim">
+                  {phase === "reading" ? "Your receipt will appear here in a moment." : phase === "idle" ? "Your receipt shows up here once the post is read." : "We could not find a call in this post."}
+                </p>
+              </div>
+            )}
+            <p className="mt-4 text-[12px] leading-relaxed text-dim">This is what we read. Peak, low and the result are worked out after you pay.</p>
+            {showUsd && parsed && found && <p className="mt-1 text-[12px] text-dim">Call price {parsed.coin.unit === "usd" ? usd(parsed.callPrice) : `${parsed.callPrice} ZEC`}</p>}
+          </aside>
+        )}
       </div>
-      {process.env.NODE_ENV !== "production" && (
-        <p className="mt-8 text-center text-[12px] text-faint">Demo inputs: add “deleted”, “nocall”, “two”, “zmoon” or “down” to a link to reach each state.</p>
-      )}
     </div>
   );
 }
@@ -348,20 +394,17 @@ function Notice({ title, body }: { title: string; body: string }) {
   );
 }
 
-function NoCall({ caller, text, onTryZec, onAnother }: { caller: string; text: string; onTryZec: () => void; onAnother: () => void }) {
+function NoCall({ caller, text, onAnother }: { caller: string; text: string; onAnother: () => void }) {
   return (
     <div>
       <h3 className="text-[18px] font-semibold text-white">No call found</h3>
       <p className="mt-1 text-[14px] text-mute">This post doesn’t name a token we can price. We look for a ticker or contract address.</p>
-      <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-[13px]">
-        <span className="min-w-0 truncate text-ink-2">“{text}”</span>
-        <span className="shrink-0 text-dim">@{caller}</span>
+      <div className="mt-4 rounded-2xl bg-surface-2 px-4 py-3 text-[13px]">
+        <p className="mb-1.5 text-dim">@{caller}</p>
+        <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-ink-2">{text}</p>
       </div>
       <div className="mt-5 flex flex-wrap gap-3">
-        <Btn variant="secondary" onClick={onTryZec}>
-          Try with ZEC
-        </Btn>
-        <Btn variant="ghost" onClick={onAnother}>
+        <Btn variant="secondary" onClick={onAnother}>
           Check another post
         </Btn>
       </div>
@@ -406,27 +449,16 @@ function Ambiguous({ result, onPick, onNeither }: { result: Extract<ParseResult,
 
 type EditKey = "coin" | "direction" | "target" | "deadline";
 
-function Found({ parsed, setParsed, edit, setEdit }: { parsed: Parsed; setParsed: (p: Parsed) => void; edit: EditKey | null; setEdit: (e: EditKey | null) => void }) {
+function Found({ parsed, change, edit, setEdit }: { parsed: Parsed; change: (p: Parsed, field: "direction" | "target" | "deadline") => void; edit: EditKey | null; setEdit: (e: EditKey | null) => void }) {
   const meme = parsed.coin.kind === "meme";
+  const setParsed = (p: Parsed) => change(p, (edit ?? "target") as "direction" | "target" | "deadline");
   return (
     <div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Cell label="Coin" editing={edit === "coin"} onEdit={() => setEdit(edit === "coin" ? null : "coin")} editor={
-          <Pick
-            value={parsed.coin.symbol}
-            options={[
-              { value: "ZEC", label: "ZEC · Zcash" },
-              { value: "ZMOON", label: "ZMOON · meme coin" },
-            ]}
-            onChange={(v) => {
-              const coin = v === "ZEC" ? COINS.ZEC : COINS.ZMOON;
-              setParsed({ ...parsed, coin, callPrice: v === "ZEC" ? 512.4 : 0.000412 });
-              setEdit(null);
-            }}
-          />
-        }>
-          {meme ? `${parsed.coin.symbol} · meme coin` : `${parsed.coin.symbol} · ${parsed.coin.name}`}
-        </Cell>
+        <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
+          <p className="text-[12px] text-mute">Coin</p>
+          <p className="mt-1.5 text-[15px] font-semibold text-white">{meme ? `${parsed.coin.symbol} · meme coin` : `${parsed.coin.symbol} · ${parsed.coin.name}`}</p>
+        </div>
         <Cell label="Direction" editing={edit === "direction"} onEdit={() => setEdit(edit === "direction" ? null : "direction")} editor={
           <Pick
             value={parsed.direction}
@@ -531,25 +563,33 @@ function Pick({ value, options, onChange }: { value: string; options: { value: s
   );
 }
 
-function PreviewSkeleton({ reading }: { reading: boolean }) {
+function CallPreview({ parsed, verified }: { parsed: Parsed; verified: boolean }) {
+  const meme = parsed.coin.kind === "meme";
   return (
-    <div className="rounded-[26px] bg-surface p-6" aria-hidden>
+    <Card className="p-6">
       <div className="flex items-center gap-3">
-        <Skeleton className="size-9 rounded-full" />
-        <div className="space-y-2">
-          <Skeleton className="h-3 w-28" />
-          <Skeleton className="h-2.5 w-20" />
+        <CallerAvatar name={parsed.caller} size={40} />
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-semibold text-white">@{parsed.caller}</p>
+          <p className="text-[12px] text-mute">{verified ? "Verified on X · " : ""}{dayTime(parsed.postedAt)} UTC</p>
         </div>
       </div>
-      <Skeleton className="mt-6 h-6 w-4/5" />
-      <Skeleton className="mt-3 h-14 w-40" />
-      <Skeleton className="mt-6 h-28 w-full" />
-      <div className="mt-4 grid grid-cols-3 gap-2.5">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-16" />
+      <p className="mt-5 text-[15px] leading-relaxed text-ink">“{parsed.text}”</p>
+      <dl className="mt-5 divide-y divide-white/[0.05] text-[13px]">
+        {[
+          ["Coin", `${parsed.coin.symbol} · ${parsed.coin.pair}`],
+          ["Direction", parsed.direction === "long" ? "Long" : "Short"],
+          ["Target", parsed.targetLabel],
+          ["Deadline", dayLong(parsed.deadline)],
+          ["Call price", meme ? `${parsed.callPrice} ZEC` : usd(parsed.callPrice)],
+        ].map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-4 py-2.5">
+            <dt className="text-mute">{k}</dt>
+            <dd className="text-right text-ink">{v}</dd>
+          </div>
         ))}
-      </div>
-      {!reading && <p className="mt-5 text-center text-[13px] text-dim">Your receipt shows up here once the post is read.</p>}
-    </div>
+      </dl>
+    </Card>
   );
 }
+

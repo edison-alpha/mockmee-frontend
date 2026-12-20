@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import { cn } from "@/lib/utils";
 
 /* ---------- caller avatar: a gradient tile with one glyph, picked from the handle ---------- */
@@ -58,42 +59,21 @@ export function CoinMark({ symbol, kind, size = 40 }: { symbol: string; kind: "n
   );
 }
 
-/* ---------- QR (a stand-in matrix: real encoding arrives with the payment backend) ---------- */
+/* ---------- QR ---------- */
 
+/** A real QR code for the payment link. Error correction M keeps a ZIP-321 link scannable on a phone screen. */
 export function QrCode({ value, className }: { value: string; className?: string }) {
-  const N = 29;
-  let h = 2166136261;
-  for (const c of value) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
-  const next = () => {
-    h ^= h << 13;
-    h >>>= 0;
-    h ^= h >>> 17;
-    h ^= h << 5;
-    h >>>= 0;
-    return h / 4294967296;
-  };
-  const finder = (x: number, y: number) => (x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8);
+  const qr = qrcode(0, "M");
+  qr.addData(value);
+  qr.make();
+  const N = qr.getModuleCount();
   const cells: [number, number][] = [];
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      if (finder(x, y)) continue;
-      if (next() > 0.52) cells.push([x, y]);
-    }
-  const eye = (ox: number, oy: number) => (
-    <g key={`${ox}${oy}`}>
-      <rect x={ox} y={oy} width="7" height="7" fill="#000" />
-      <rect x={ox + 1} y={oy + 1} width="5" height="5" fill="#fff" />
-      <rect x={ox + 2} y={oy + 2} width="3" height="3" fill="#000" />
-    </g>
-  );
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (qr.isDark(y, x)) cells.push([x, y]);
   return (
     <svg viewBox={`-2 -2 ${N + 4} ${N + 4}`} className={cn("block size-full bg-white", className)} shapeRendering="crispEdges" role="img" aria-label="Payment QR code">
       {cells.map(([x, y]) => (
         <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#000" />
       ))}
-      {eye(0, 0)}
-      {eye(N - 7, 0)}
-      {eye(0, N - 7)}
     </svg>
   );
 }
