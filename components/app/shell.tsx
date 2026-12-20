@@ -167,11 +167,10 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       </nav>
 
       <div className="mt-auto flex flex-col gap-0.5">
-        <div className="flex items-center gap-2.5 px-2.5 pb-1.5 text-[12px] whitespace-nowrap text-mute transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">
-          <Image src="/landing/zec.svg" alt="" width={20} height={20} className="size-5 rounded-full" unoptimized />
-          Zcash mainnet
-        </div>
-        <p className="px-2.5 pb-2 text-[11.5px] leading-snug whitespace-nowrap text-dim transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">Price data by CoinGecko</p>
+        <p className="flex items-center gap-2.5 px-2.5 pb-2 text-[11.5px] leading-snug whitespace-nowrap text-dim transition-opacity delay-75 duration-200 desk:rail:opacity-0 desk:rail:delay-0 desk:rail:duration-100">
+          <Image src="/landing/coingecko.png" alt="" width={20} height={20} className="size-5 rounded-full" unoptimized />
+          Price data by CoinGecko
+        </p>
         <NavLink item={SETTINGS_ITEM} active={isActive(pathname, SETTINGS_ITEM)} />
         <NavLink item={RESTORE_ITEM} active={isActive(pathname, RESTORE_ITEM)} />
       </div>
