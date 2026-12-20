@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Coins, LayoutGrid, List, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Coins, LayoutGrid, List } from "lucide-react";
+import { MemeIcon } from "./nav-icons";
+import { useApp } from "@/lib/app/store";
 import { SEED_RECEIPTS, isVerified } from "@/lib/app/data";
 import { dayTime, mult, pct } from "@/lib/app/format";
 import { sparkline } from "@/lib/app/prices";
@@ -32,13 +34,14 @@ const checks = (r: Receipt) => ((r.seed * 2654435761) >>> 0) % 900;
 const callLine = (r: Receipt) => (r.coin.kind === "meme" ? `$${r.coin.symbol} ${r.targetLabel}` : `$${r.coin.symbol} ${r.direction === "short" ? "" : "to "}${r.targetLabel}`);
 
 export function Explore() {
+  const mine = useApp((s) => s.receipts);
   const [tab, setTab] = useState<Tab>("Latest");
   const [kind, setKind] = useState<"all" | "native" | "meme">("all");
   const [view, setView] = useState<"list" | "grid">("list");
   const rail = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => {
-    let list = SEED_RECEIPTS.filter((r) => (kind === "all" ? true : r.coin.kind === kind));
+    let list = [...mine.filter((r) => r.published), ...SEED_RECEIPTS.filter((r) => !mine.some((m) => m.id === r.id))].filter((r) => (kind === "all" ? true : r.coin.kind === kind));
     if (tab === "Called it") list = list.filter((r) => r.verdict === "called");
     if (tab === "Missed") list = list.filter((r) => r.verdict === "missed");
     const by = {
@@ -49,7 +52,7 @@ export function Explore() {
       "Most checked": (a: Receipt, b: Receipt) => checks(b) - checks(a),
     }[tab];
     return [...list].sort(by);
-  }, [tab, kind]);
+  }, [tab, kind, mine]);
 
   const [edge, setEdge] = useState({ l: false, r: true });
   const onRail = () => {
@@ -124,7 +127,7 @@ export function Explore() {
               options={[
                 { value: "all", label: "All", icon: <LayoutGrid size={14} /> },
                 { value: "native", label: "ZEC spot", icon: <Coins size={14} /> },
-                { value: "meme", label: "Meme coins", icon: <Sparkles size={14} /> },
+                { value: "meme", label: "Meme coins", icon: <MemeIcon size={15} /> },
               ]}
             />
             <Segmented label="Layout" value={view} onChange={setView} options={[{ value: "list", label: "List", icon: <List size={14} /> }, { value: "grid", label: "Grid", icon: <LayoutGrid size={14} /> }]} />

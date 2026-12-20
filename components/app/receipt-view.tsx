@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Image as ImageIcon, Info, ShieldCheck, Share2, TrendingDown, Type, Wallet } from "lucide-react";
-import { findReceipt, useApp } from "@/lib/app/store";
+import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type, Wallet } from "lucide-react";
+import { actions, findReceipt, useApp } from "@/lib/app/store";
 import { hashShort, mult, postedLong } from "@/lib/app/format";
 import { headline, hundred, inShort, shareLink, shareText } from "@/lib/app/story";
 import type { Receipt } from "@/lib/app/types";
@@ -63,6 +63,19 @@ export function ReceiptView() {
           >
             Download
           </Btn>
+          {isMine && !r.published && (
+            <Btn
+              size="sm"
+              variant="secondary"
+              icon={<Globe size={15} />}
+              onClick={() => {
+                actions.publishReceipt(r.id);
+                toast({ text: "Now on Explore. This cannot be undone." });
+              }}
+            >
+              Publish
+            </Btn>
+          )}
           <Btn size="sm" icon={<Share2 size={15} />} onClick={() => setShare(true)}>
             Share
           </Btn>
@@ -79,7 +92,10 @@ export function ReceiptView() {
                 <p className="text-[12px] text-mute">{postedLong(r.postedAt)}</p>
               </div>
             </div>
-            {r.pendingNotary ? <Chip tone="warn">Notarizing</Chip> : <Chip tone="ok" icon={<ShieldCheck size={12} />}>Notarized</Chip>}
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {isMine && (r.published ? <Chip icon={<Globe size={12} />}>Public</Chip> : <Chip icon={<Lock size={12} />}>Private</Chip>)}
+              {r.pendingNotary ? <Chip tone="warn">Notarizing</Chip> : <Chip tone="ok" icon={<ShieldCheck size={12} />}>Notarized</Chip>}
+            </div>
           </div>
 
           <p className="mt-6 font-display text-[clamp(1.7rem,3vw,2.5rem)] font-bold leading-[1.15] tracking-[-0.025em] text-white">“{r.text}”</p>

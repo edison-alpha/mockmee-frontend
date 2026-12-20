@@ -149,6 +149,7 @@ export function makeReceipt(draft: Draft, id: number): Receipt {
     block: e.block,
     writtenAt: new Date().toISOString(),
     seed: id,
+    published: !!draft.publish,
   };
 }
 

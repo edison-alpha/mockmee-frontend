@@ -5,7 +5,7 @@ import { Download, Plus, Trash2 } from "lucide-react";
 import { actions, useApp } from "@/lib/app/store";
 import { cn } from "@/lib/utils";
 import { exportReceipts } from "./my-receipts";
-import { Btn, Card, Dot, Field, Modal, PageTitle, useToast } from "./ui";
+import { Btn, Card, Dot, Field, Modal, PageTitle, Switch, useToast } from "./ui";
 
 export function Settings() {
   const toast = useToast();
@@ -135,10 +135,3 @@ function Section({ title, body, children }: { title: string; body: string; child
   );
 }
 
-function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", checked ? "bg-teal" : "bg-surface-3")}>
-      <span className={cn("absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform duration-200", checked && "translate-x-5")} />
-    </button>
-  );
-}
