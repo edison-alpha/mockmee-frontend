@@ -103,6 +103,12 @@ export function Verify({ initialId }: { initialId?: string }) {
         <p className="mt-4 text-[13px] text-dim">
           Signed files are verified in this browser. Receipt IDs and legacy exports are checked against the ledger.
         </p>
+        <details className="mt-4 text-[13px] text-mute">
+          <summary className="cursor-pointer text-teal">Verify without the mockme API</summary>
+          <p className="mt-3">Save the signed proof from a paid receipt and <a href="/verify-zcash.mjs" download className="text-teal underline">download the verifier</a>. With Node.js 22 or newer, run this command using your file name.</p>
+          <code className="my-3 block break-all rounded-lg bg-black/30 p-3 text-ink">node verify-zcash.mjs receipt.json</code>
+          <p>The signature is checked locally. Only the derived address goes to testnet.zec.rocks. Set LIGHTWALLETD to another trusted testnet server to cross-check. Unscored posts have no public output.</p>
+        </details>
       </Card>
 
       {busy && <p className="mt-8 text-center text-[14px] text-mute">Checking the ledger…</p>}

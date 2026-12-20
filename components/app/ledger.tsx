@@ -68,7 +68,7 @@ export function Ledger({ entry }: { entry?: number }) {
         >
           <Copy size={15} />
         </IconBtn>
-      </div> : <p className="mt-5 text-sm text-mute">Transaction IDs are public. The issuing wallet checks the shielded memo against each receipt hash.</p>}
+      </div> : <p className="mt-5 text-sm text-mute">The wallet checks shielded memos. You can check public outputs independently with the <a download href="/verify-zcash.mjs" className="text-teal underline">Node.js verifier</a>.</p>}
 
       <Card className="mt-5 p-2">
         <div className="hidden grid-cols-[0.7fr_1.2fr_1.2fr_1.3fr_auto] gap-4 px-5 py-3.5 text-[12px] text-dim md:grid">
@@ -92,7 +92,16 @@ export function Ledger({ entry }: { entry?: number }) {
               <span className="col-span-2 font-mono text-[11px] text-dim md:hidden">
                 {hashShort(e.hash)} · {dayTime(e.writtenAt)}
               </span>
-              {e.tx && <details className="col-span-full text-xs text-mute"><summary className="cursor-pointer">Transaction and memo</summary>
+              {e.tx && <details className="col-span-full min-w-0 text-xs text-mute"><summary className="cursor-pointer py-2">
+                {e.publicTx ? <span className="text-up">Public output · Block {e.publicBlock}</span> : e.publicAddress ? "Awaiting public output" : "Transaction and memo"}
+              </summary>
+                {e.publicTx && <>
+                  <p className="break-all font-mono">Public TX · {e.publicTx}</p>
+                  <p className="mt-1 break-all font-mono">Address · {e.publicAddress}</p>
+                  <p className="mt-3">Run with Node.js 22 or newer to match this hash and transaction on testnet.</p>
+                  <code className="my-2 block select-all break-all rounded-lg bg-black/30 p-3 text-ink">node verify-zcash.mjs {e.id} {e.hash} {e.publicTx}</code>
+                </>}
+                <p className="mt-3">Shielded memo</p>
                 <p className="mt-2 break-all font-mono">TX · {e.tx}</p><p className="mt-1 break-all font-mono">mockmee:v1:{e.id}:{e.hash}</p>
               </details>}
             </li>

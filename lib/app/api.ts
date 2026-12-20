@@ -204,9 +204,9 @@ export type OrderState = {
 
 /* ---------- ledger, explore, verify, restore, report ---------- */
 
-export type LedgerEntry = { id: number; hash: string; prevHash: string; writtenAt: string; tx: string; block: number };
-type ApiLedgerEntry = { seq: number; receipt_hash: string; prev_hash: string; written_at: string; txid: string; block: number };
-const toEntry = (e: ApiLedgerEntry): LedgerEntry => ({ id: e.seq, hash: e.receipt_hash, prevHash: e.prev_hash, writtenAt: e.written_at, tx: e.txid, block: e.block });
+export type LedgerEntry = { id: number; hash: string; prevHash: string; writtenAt: string; tx: string; block: number; publicTx?: string; publicBlock?: number; publicAddress?: string };
+type ApiLedgerEntry = { seq: number; receipt_hash: string; prev_hash: string; written_at: string; txid: string; block: number; public_txid?: string; public_block?: number; public_address?: string };
+const toEntry = (e: ApiLedgerEntry): LedgerEntry => ({ id: e.seq, hash: e.receipt_hash, prevHash: e.prev_hash, writtenAt: e.written_at, tx: e.txid, block: e.block, publicTx: e.public_txid, publicBlock: e.public_block, publicAddress: e.public_address });
 
 export type LedgerHead = { headSeq: number; entries: number; chainIntact: boolean; viewingKey: string; lastBlock: number };
 
