@@ -7,7 +7,8 @@ import { ArrowRight, CircleAlert, CircleCheck, Eye, ImageIcon, Info, Link2, Lock
 import { MarketLookup } from "./market-lookup";
 import { AsciiReceipt } from "./ascii-receipt";
 import { postMarkets } from "@/lib/app/markets";
-import { PostText, TokenMention } from "./token-mention";
+import { lookup, PostText, price, TokenMention } from "./token-mention";
+import { saveProof } from "@/lib/app/proof";
 import { api, ApiError } from "@/lib/app/api";
 import { parseLink, type Mode } from "@/lib/app/check";
 import { dayLong, dayTime, usd } from "@/lib/app/format";
@@ -423,13 +424,15 @@ function NoCall({ result, onAnother }: { result: Extract<ParseResult, { status: 
   const { caller, text, details } = result;
   return (
     <div>
-      <h3 className="text-[18px] font-semibold text-white">No scorable ZEC call</h3>
-      <p className="mt-1 text-[14px] text-mute">{details?.message ?? "A check needs an explicit ZEC price target."}</p>
+      <h3 className="text-[18px] font-semibold text-white">Post detected</h3>
+      <p className="mt-1 text-[14px] text-mute">{details?.message ?? "No measurable price target was found."}</p>
       <div className="mt-4 rounded-2xl bg-surface-2 px-4 py-3 text-[13px]">
         <p className="mb-1.5 text-dim">@{caller}</p>
         <p className="min-w-0 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-ink-2"><PostText text={text} /></p>
       </div>
+      <MentionPrices result={result} />
       <div className="mt-5 flex flex-wrap gap-3">
+        {result.record && <Btn onClick={() => saveProof(result.record!)}>Download signed post</Btn>}
         <Btn variant="secondary" onClick={onAnother}>
           Check another post
         </Btn>
@@ -589,8 +592,35 @@ function Pick({ value, options, onChange }: { value: string; options: { value: s
   );
 }
 
+function MentionPrices({ result }: { result: Extract<ParseResult, { status: "none" }> }) {
+  const found = postMarkets(result.text);
+  const queries = [...new Set([...(result.details?.symbols ?? found.symbols).slice(0, 4), ...(result.details?.contracts ?? found.contracts).slice(0, 2)])];
+  if (!queries.length) return null;
+  return <div className="mt-5">
+    <p className="text-[13px] text-mute">Current prices · USD</p>
+    <div className="mt-1 divide-y divide-white/10">{queries.map((query) => <MentionPrice key={query} query={query} />)}</div>
+  </div>;
+}
+
+function MentionPrice({ query }: { query: string }) {
+  const { data, error, reload } = useApi(query, () => lookup(query));
+  const contract = query.length >= 32;
+  const matches = data?.prices.filter(item => contract || item.symbol.toUpperCase() === query) ?? [];
+  const hit = query === "ZEC" ? matches.find(item => item.url.endsWith("/coins/zcash")) : matches[0];
+  return <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-[14px]">
+    {contract ? <span className="font-mono text-xs">CA · {query.slice(0, 5)}…{query.slice(-5)}</span> : <TokenMention label={"$" + query} />}
+    {hit ? <a href={hit.url} target="_blank" rel="noreferrer" className="text-right hover:text-teal">
+      <strong className="tabular-nums">{price.format(hit.usd)} ↗</strong>
+      <span className="block text-xs text-mute">{hit.source}{hit.pair && " · " + hit.pair}{matches.length > 1 && query !== "ZEC" && " · multiple matches"}</span>
+    </a> : error || data?.unavailable.length ? <button onClick={reload} className="text-teal">Retry price</button> :
+      <span className="text-xs text-mute">{data ? "No exact market match" : "Checking…"}</span>}
+  </div>;
+}
+
 function DraftPreview({ result, onPrices }: { result: Extract<ParseResult, { status: "none" }>; onPrices: () => void }) {
   const detected = postMarkets(result.text);
+  const record = result.record;
+  const history = record?.body.zec_usd;
   const symbols = result.details?.symbols ?? detected.symbols;
   const contracts = result.details?.contracts ?? detected.contracts;
   return (
@@ -598,7 +628,7 @@ function DraftPreview({ result, onPrices }: { result: Extract<ParseResult, { sta
       <div className="flex items-center gap-3">
         <CallerAvatar name={result.caller} size={40} />
         <span className="truncate text-[15px] font-semibold text-white">@{result.caller}</span>
-        <Chip className="ml-auto">Draft</Chip>
+        <Chip className="ml-auto">{record ? "Signed post" : "Draft"}</Chip>
       </div>
       <dl className="mt-5 divide-y divide-white/5 text-[13px]">
         <div className="flex items-start justify-between gap-4 py-3">
@@ -613,12 +643,20 @@ function DraftPreview({ result, onPrices }: { result: Extract<ParseResult, { sta
             <dd className="mt-1 break-all font-mono text-[12px] text-ink-2">{address}</dd>
           </div>
         ))}
-        <div className="flex justify-between gap-4 py-3">
-          <dt className="text-mute">ZEC target</dt>
-          <dd className="text-warn">Unconfirmed</dd>
-        </div>
+        {record && <>
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-mute">Source</dt>
+            <dd>{record.body.post_url ? <a className="text-teal" href={record.body.post_url} target="_blank" rel="noreferrer">X post ↗</a> : "User-provided text"}</dd>
+          </div>
+          <div className="flex justify-between gap-4 py-3"><dt className="text-mute">Posted</dt><dd>{dayTime(record.body.posted_at)}</dd></div>
+          {history && <div className="space-y-2 py-3">
+            <dt className="text-mute">ZEC/USD · CoinGecko</dt>
+            {[history.first, history.last].map(p => <dd key={p.at} className="flex justify-between gap-2"><span>{dayTime(p.at)}</span><strong>{price.format(Number(p.usd))}</strong></dd>)}
+          </div>}
+          <div className="py-3"><dt className="text-mute">SHA-256</dt><dd className="mt-1 break-all font-mono text-xs">{record.sha256}</dd></div>
+        </>}
       </dl>
-      <p className="mt-3 text-[13px] text-mute">A receipt needs a measurable ZEC prediction.</p>
+      <p className="mt-3 text-[13px] text-mute">{record ? "This signed record preserves the post and its source. Live prices are separate. No score, payment or ledger entry." : "A scored receipt needs a measurable ZEC prediction."}</p>
       <Btn size="sm" variant="secondary" className="mt-4" onClick={onPrices}>Check token prices</Btn>
     </Card>
   );

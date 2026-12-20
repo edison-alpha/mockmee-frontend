@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { saveProof } from "@/lib/app/proof";
 import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type } from "lucide-react";
 import { PostText, TokenMention } from "./token-mention";
 import { api, ApiError } from "@/lib/app/api";
@@ -26,8 +27,15 @@ export function useReceipt() {
   const seq = m ? Number(m[1]) : NaN;
   const key = m?.[2];
   const local = mine.find((r) => r.id === seq);
-  const remote = useApi(hydrated && m && !local ? `receipt:${seq}:${key ?? ""}` : null, () => api.receipt(seq, key));
-  const receipt = local ?? (remote.data ? { ...remote.data, accessKey: key ?? remote.data.accessKey } : undefined);
+  const accessKey = local?.accessKey ?? key;
+  const remote = useApi(hydrated && m ? `receipt:${seq}:${accessKey ?? ""}` : null, () => api.receipt(seq, accessKey));
+  const receipt = remote.data ? { ...remote.data, accessKey, ownerToken: local?.ownerToken } : local;
+  const { reload } = remote;
+  useEffect(() => {
+    if (!receipt?.pendingNotary) return;
+    const timer = setInterval(reload, 30000);
+    return () => clearInterval(timer);
+  }, [receipt?.pendingNotary, reload]);
   const gate = receipt || !hydrated || remote.loading ? null : remote.error?.code === "receipt_private" || remote.error?.status === 403 ? <PrivateReceipt /> : <NotFound />;
   return { receipt, gate, isMine: !!local };
 }
@@ -61,6 +69,10 @@ export function ReceiptView() {
           <Btn size="sm" variant="secondary" href={`/verify?id=${r.id}`} icon={<ShieldCheck size={15} />}>
             Verify
           </Btn>
+          <Btn size="sm" variant="secondary" onClick={async () => {
+            try { saveProof(await api.proof(r.id, r.accessKey)); }
+            catch { toast({ text: "Could not download the signed proof. Please retry." }); }
+          }}>Signed proof</Btn>
           <Btn
             size="sm"
             variant="secondary"
@@ -188,7 +200,7 @@ export function ReceiptView() {
                 {hashShort(r.prevHash)}
               </Row>
               <Row label="Transaction" mono>
-                {r.tx ? hashShort(r.tx) : r.pendingNotary ? "Pending on-chain write" : "Off-chain receipt"}
+                {r.tx ? <span title={r.tx}>{hashShort(r.tx)} · #{r.block}</span> : "No confirmed memo"}
               </Row>
             </div>
             <Link href={`/ledger?entry=${r.id}`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-ink-2 transition-colors hover:text-white">
