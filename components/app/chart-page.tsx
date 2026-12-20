@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, Clock, Download, Info, Share2, TrendingDown, TrendingUp, MessageSquareText } from "lucide-react";
 import { dayShort, dayTime, pct } from "@/lib/app/format";
-import { beats, targetPrice } from "@/lib/app/story";
+import { beats, receiptHref, targetPrice } from "@/lib/app/story";
+import { PostText } from "./token-mention";
 import { cn } from "@/lib/utils";
 import { CoinMark } from "./bits";
 import { ChartLegend, PriceChart, RANGES, type Range } from "./chart";
@@ -31,12 +32,19 @@ export function ChartPage() {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href={`/receipts/${r.id}`} className="inline-flex items-center gap-2 text-[14px] text-mute transition-colors hover:text-ink phone:hidden">
+        <Link href={receiptHref(r)} className="inline-flex items-center gap-2 text-[14px] text-mute transition-colors hover:text-ink phone:hidden">
           <ArrowLeft size={16} />
           Back to receipt #{r.id}
         </Link>
         <div className="flex gap-2">
-          <Btn size="sm" variant="secondary" icon={<Share2 size={15} />} onClick={() => (navigator.clipboard?.writeText(`https://mockme.app/r/${r.id}/chart`), toast({ text: "Chart link copied" }))}>
+          <Btn size="sm" variant="secondary" icon={<Share2 size={15} />} onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(window.location.origin + receiptHref(r) + "/chart");
+              toast({ text: "Chart link copied" });
+            } catch {
+              toast({ text: "Could not copy the chart link" });
+            }
+          }}>
             Share chart
           </Btn>
           <Btn size="sm" variant="secondary" icon={<Download size={15} />} onClick={() => toast({ text: "Image saved", tone: "ok" })}>
@@ -54,7 +62,7 @@ export function ChartPage() {
               <Chip className="translate-y-0.5 font-sans text-[12px] font-medium tracking-normal">{r.coin.pair}</Chip>
             </h1>
             <p className="mt-2 max-w-[60ch] text-[13px] text-mute">
-              Called by @{r.caller} on {dayTime(r.postedAt)} UTC · “{r.text}”
+              Called by @{r.caller} on {dayTime(r.postedAt)} UTC · “<PostText text={r.text} coin={r.coin} />”
             </p>
           </div>
         </div>

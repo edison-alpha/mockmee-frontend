@@ -163,7 +163,7 @@ export type ReadInput =
 type ApiRead =
   | { status: "found"; read_id: string; parsed: ApiParsed; caller_meta?: { x_verified?: boolean } }
   | { status: "ambiguous"; read_id: string; parsed: ApiParsed; options: { coin: ApiCoin; note: string; volume: string }[]; caller_meta?: { x_verified?: boolean } }
-  | { status: "none"; caller: string; text: string }
+  | Extract<ParseResult, { status: "none" }>
   | { status: "invalid" }
   | { status: "unreadable" };
 

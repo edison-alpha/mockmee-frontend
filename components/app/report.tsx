@@ -49,7 +49,7 @@ export function Report() {
     if (!same) return setError("All posts must be from the same account.");
     setCreating(true);
     try {
-      const o = await api.report({ links: filled, publish: false, return_address: null });
+      const o = await api.report({ links: parsed.flatMap((post) => post ? [post.url] : []), publish: false, return_address: null });
       setPhase({ name: "pay", order: { id: o.order_id, token: o.order_token, pay: o.pay } });
     } catch (e) {
       setError(e instanceof ApiError ? (e.unavailable ? "Report cards are not available yet." : e.message) : "Something went wrong. Try again.");

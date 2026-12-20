@@ -47,10 +47,10 @@ export function beats(r: Receipt): Beat[] {
 }
 
 export function shareText(r: Receipt) {
-  return `@${r.caller} called $${r.coin.symbol} to ${r.targetLabel}. Result: ${r.result.toFixed(2)}x (${r.verdict === "called" ? "called it" : "missed"}). Receipt #${r.id}, notarized on Zcash.`;
+  return `@${r.caller} called $${r.coin.symbol} to ${r.targetLabel}. Result: ${r.result.toFixed(2)}x (${r.verdict === "called" ? "called it" : "missed"}). Receipt #${r.id}${r.tx ? ", notarized on Zcash" : ""}.`;
 }
 
-export const shareLink = (r: Receipt) => `mockme.app/r/${r.id}${r.accessKey ? `-${r.accessKey}` : ""}`;
+export const shareLink = (r: Receipt) => window.location.origin + receiptHref(r.published ? { id: r.id } : r);
 
 /** In-app path to a receipt. Private ones need their key in the path. */
 export const receiptHref = (r: Pick<Receipt, "id" | "accessKey">) => `/receipts/${r.id}${r.accessKey ? `-${r.accessKey}` : ""}`;
