@@ -15,6 +15,7 @@ import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
 import { CallerAvatar, CoinMark } from "./bits";
 import { ChartLegend, MiniChart } from "./chart";
+import { EvidenceChart } from "./evidence-chart";
 import { NotFound, PrivateReceipt } from "./states";
 import { Btn, Card, Chip, Modal, Row, useToast } from "./ui";
 
@@ -240,6 +241,7 @@ function EvidenceReceipt({ r, post }: { r: Receipt; post: NonNullable<Receipt["e
       <blockquote className="my-6 whitespace-pre-wrap break-words text-xl leading-relaxed text-ink">
         <PostText text={post.text} />
       </blockquote>
+      <EvidenceChart r={r} />
       <Row label="Source">{post.post_url ? <a href={post.post_url} className="text-teal" target="_blank" rel="noreferrer">X post ↗</a> : "User-provided text"}</Row>
       <Row label="Recorded">{postedLong(post.observed_at)}</Row>
       <p className="mt-4 text-sm text-mute">This receipt preserves the post and its source. It has no prediction score. Anyone with your private link can read it.</p>

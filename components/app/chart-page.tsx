@@ -11,6 +11,7 @@ import { CoinMark } from "./bits";
 import { ChartLegend, PriceChart, RANGES, type Range } from "./chart";
 import { price } from "@/lib/app/price-label";
 import { useReceipt } from "./receipt-view";
+import { EvidenceChart } from "./evidence-chart";
 import { Btn, Card, Chip, StatTile, useToast } from "./ui";
 
 const ICONS = { post: MessageSquareText, up: TrendingUp, down: TrendingDown, clock: Clock, check: TrendingUp } as const;
@@ -20,7 +21,14 @@ export function ChartPage() {
   const toast = useToast();
   const [range, setRange] = useState<Range>("call");
   if (!r) return gate;
-  if (r.evidence) return <Btn href={receiptHref(r)}>Open evidence receipt</Btn>;
+  if (r.evidence) return <div className="mx-auto max-w-5xl">
+    <Btn href={receiptHref(r)} variant="secondary" icon={<ArrowLeft size={16} />}>Receipt #{r.id}</Btn>
+    <Card className="mt-6 p-6">
+      <h1 className="mb-3 text-2xl font-bold text-white">Price history after the post</h1>
+      <p className="break-words text-ink-2"><PostText text={r.evidence.text} /></p>
+      <EvidenceChart key={r.id} r={r} full />
+    </Card>
+  </div>;
 
   const meme = r.coin.kind === "meme";
   const sinceCall = ((r.now - r.callPrice) / r.callPrice) * 100;
