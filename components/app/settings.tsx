@@ -71,7 +71,7 @@ export function Settings() {
 
         <Card className="divide-y divide-white/[0.05] px-6">
           {[
-            ["Zcash network", "Mainnet · synced", "Online"],
+            ["Zcash network", "Testnet · demo", "Simulated"],
             ["AI through Overpay", "", "Working"],
             ["Price data from CoinGecko", "", "Working"],
           ].map(([name, note, state]) => (

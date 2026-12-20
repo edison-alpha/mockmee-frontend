@@ -168,7 +168,7 @@ function Result({ out }: { out: Outcome }) {
       <ul className="mt-6 divide-y divide-white/[0.05] text-[14px]">
         <Check1 ok={ok} label={`Hash ${ok ? "matches" : "does not match"} ledger entry #${r.id}`} value={ok ? hashShort(e.hash) : hashShort(out.kind === "tampered" ? out.claimedHash : e.hash)} />
         {ok ? <Check1 ok label={`Chained to entry #${r.id - 1}`} value={hashShort(e.prevHash)} /> : <Check1 ok label={`Entry #${r.id} exists`} value={hashShort(e.hash)} />}
-        <Check1 ok label="Written on Zcash mainnet" value={`block ${e.block.toLocaleString("en-US")}`} />
+        <Check1 ok label="Chained to the entry before" value={e.block ? `block ${e.block.toLocaleString("en-US")}` : "testnet write simulated"} />
       </ul>
       <div className="mt-6 flex flex-wrap gap-3">
         <Btn href={`/receipts/${r.id}`}>{ok ? "Open full receipt" : "See the real receipt"}</Btn>

@@ -7,7 +7,7 @@ import { MemeIcon } from "./nav-icons";
 import { useApp } from "@/lib/app/store";
 import { SEED_RECEIPTS, isVerified } from "@/lib/app/data";
 import { dayTime, mult, pct } from "@/lib/app/format";
-import { sparkline } from "@/lib/app/prices";
+import { sparkFor } from "@/lib/app/prices";
 import type { Receipt } from "@/lib/app/types";
 import { cn } from "@/lib/utils";
 import { CallerAvatar, CoinMark, Handle, tileFor } from "./bits";
@@ -163,7 +163,7 @@ export function Explore() {
                       </span>
                     </span>
                     <span className="hidden text-[13px] text-mute lg:block">{dayTime(r.postedAt)}</span>
-                    <Spark className="hidden lg:block" values={sparkline(r.seed, r.result >= 1)} up={r.result >= 1} />
+                    <Spark className="hidden lg:block" values={sparkFor(r)} up={r.result >= 1} />
                     <span className={cn("text-right text-[20px] font-bold lg:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
                     <span className="hidden lg:block">
                       <VerdictChip verdict={r.verdict} />

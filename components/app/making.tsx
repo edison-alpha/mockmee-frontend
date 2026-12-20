@@ -82,7 +82,7 @@ export function Making() {
             </span>
             <span>
               <span className="block text-[14px] font-semibold text-white">Payment confirmed</span>
-              <span className="block text-[12px] text-mute">{pay ? `${pay.received.toFixed(4)} ZEC, 3 confirmations` : "0.0200 ZEC, 3 confirmations"}</span>
+              <span className="block text-[12px] text-mute">{pay ? `${pay.received.toFixed(4)} ZEC, 3 confirmations` : "0.0200 TAZ, 3 confirmations (simulated)"}</span>
             </span>
           </span>
           <span className="text-[12px] text-mute">{pay ? clock(new Date(pay.createdAt + 90_000).toISOString()) : ""}</span>

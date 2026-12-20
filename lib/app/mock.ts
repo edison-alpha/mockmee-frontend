@@ -1,5 +1,6 @@
 import { CALL_PRICE_ZEC_USD, COINS, ledgerEntry } from "./data";
 import { rng } from "./prices";
+import { REAL_RECEIPTS, ZEC_DAILY, ZEC_NOW } from "./real-data";
 import type { Draft, ParseResult, Parsed, Payment, Receipt } from "./types";
 
 /*
@@ -18,24 +19,27 @@ export function parseLink(input: string): { caller: string; id: string } | null 
 
 export type Mode = "link" | "text" | "shot";
 
-const POSTED = "2026-12-18T14:02:00Z";
+/** Pasted text has no post time, so it is priced from the latest full week of real candles. */
+const POSTED = "2026-12-13T12:00:00Z";
 
-function targetFrom(text: string): { label: string; mult: number } {
+function targetFrom(text: string, call: number): { label: string; mult: number } {
   const dollars = text.match(/\$(\d[\d,]*(?:\.\d+)?)(?![a-z])/i);
   if (dollars) {
     const v = Number(dollars[1].replace(/,/g, ""));
-    if (v > 0) return { label: `$${v.toLocaleString("en-US")}`, mult: v / CALL_PRICE_ZEC_USD };
+    if (v > 0) return { label: `$${v.toLocaleString("en-US")}`, mult: v / call };
   }
   const x = text.match(/(\d+(?:\.\d+)?)\s*x\b/i);
   if (x) return { label: `${x[1]}x from the call`, mult: Number(x[1]) };
-  return { label: "$1,000", mult: 1000 / CALL_PRICE_ZEC_USD };
+  return { label: "$1,000", mult: 1000 / call };
 }
 
 function buildParsed(caller: string, text: string, meme: boolean): Parsed {
-  const t = targetFrom(text);
+  const day = ZEC_DAILY.find(([d]) => d === POSTED.slice(0, 10));
+  const zecCall = day ? day[1] : CALL_PRICE_ZEC_USD;
+  const t = targetFrom(text, zecCall);
   const short = /\b(short|under|below|dump|drops?|fade|fading)\b/i.test(text);
   const coin = meme ? COINS.ZMOON : COINS.ZEC;
-  const callPrice = meme ? 0.000412 : CALL_PRICE_ZEC_USD;
+  const callPrice = meme ? 0.000412 : zecCall;
   const posted = new Date(POSTED).getTime();
   return {
     caller,
@@ -50,46 +54,66 @@ function buildParsed(caller: string, text: string, meme: boolean): Parsed {
   };
 }
 
+/** Real posts the demo can open by link. Text and times are copied from the public posts on X. */
+const REAL_POSTS = new Map<string, (typeof REAL_RECEIPTS)[number]>(REAL_RECEIPTS.map((r) => [r.statusId, r]));
+
+/** BSCN's public launch post for $CASH, a ZRC-20 inscription token on Zcash (24 Sep 2026). */
+const CASH_POST = {
+  statusId: "2102069566578815450",
+  caller: "BSCNews",
+  text: "JUST IN: $CASH is launching on Zcash in 2 days. 1,000 $CASH = 0.005 $ZEC.",
+};
+
+function parsedFromReal(r: (typeof REAL_RECEIPTS)[number]): Parsed {
+  return {
+    caller: r.caller,
+    text: r.text,
+    postedAt: r.postedAt,
+    coin: COINS.ZEC,
+    direction: r.direction,
+    targetLabel: r.targetLabel,
+    targetMult: r.targetMult,
+    callPrice: r.callPrice,
+    deadline: r.deadline,
+  };
+}
+
 /**
- * Reads one post. Keywords in the input pick the outcome so every state on the screen can be reached:
- * "deleted" or "private" cannot be opened, "nocall" names no token, "two" matches two tickers, "zmoon" is a meme coin.
+ * Reads one post. Links to the real posts in real-data.ts open with their real text; the $CASH post is found but
+ * cannot be priced, because no ZRC-20 token on Zcash has on-chain trades yet. Other links cannot be opened in the
+ * demo (the AI read through Overpay is the production path). Pasted text is read with simple rules and priced from
+ * the real candles.
  */
 export async function readPost(mode: Mode, input: string): Promise<ParseResult> {
   await wait(1500);
   const raw = input.trim();
-  const low = raw.toLowerCase();
-  let caller = "example_caller";
-  let text = "$ZEC breaks $1,000 this week. Loaded my bag.";
+  let caller = "pasted_text";
+  let text = raw;
 
   if (mode === "link") {
     const link = parseLink(raw);
     if (!link) return { status: "invalid" };
-    if (/deleted|private/.test(low)) return { status: "unreadable" };
-    caller = link.caller;
-    if (/zmoon|meme/.test(low)) text = "$ZMOON 3x this week.";
-    else if (/short|under/.test(low)) text = "$ZEC back under $400 by December. Fading this pump.";
-  } else {
-    if (!raw) return { status: "invalid" };
-    caller = mode === "shot" ? "from_screenshot" : "pasted_text";
-    text = raw;
+    if (link.id === CASH_POST.statusId) {
+      return {
+        status: "unpriced",
+        caller: CASH_POST.caller,
+        text: CASH_POST.text,
+        coin: COINS.CASH,
+        reason: "$CASH is a ZRC-20 inscription on Zcash. No market has on-chain trades for it yet, so there is no price to check against. You are not charged.",
+      };
+    }
+    const real = REAL_POSTS.get(link.id);
+    if (!real) return { status: "unreadable" };
+    return { status: "found", parsed: parsedFromReal(real) };
   }
 
-  if (/nocall|notoken/.test(low) || (mode !== "link" && !/\$[a-z]{2,10}|zec|zcash/i.test(raw))) {
-    return { status: "none", caller, text: mode === "link" ? "$EXAMPLE is sending to 50x this week. Loaded up." : text };
+  if (!raw) return { status: "invalid" };
+  if (mode === "shot") caller = "from_screenshot";
+  if (!/\$[a-z]{2,10}|zec|zcash/i.test(raw)) return { status: "none", caller, text };
+  if (/\$(cash|zord|zero)\b/i.test(raw)) {
+    return { status: "unpriced", caller, text, coin: COINS.CASH, reason: "This is a ZRC-20 inscription token on Zcash. No market has on-chain trades for it yet, so there is no price to check against. You are not charged." };
   }
-  const meme = /zmoon|meme/i.test(low) || /\$zmoon/i.test(text);
-  const parsed = buildParsed(caller, text, meme);
-  if (/\btwo\b|both/.test(low)) {
-    return {
-      status: "ambiguous",
-      parsed,
-      options: [
-        { coin: COINS.ZEC, note: "Priced in USD", volume: "$4.1M" },
-        { coin: { ...COINS.ZEC, pair: "ZEC/BTC" }, note: "Priced in BTC", volume: "$38K" },
-      ],
-    };
-  }
-  return { status: "found", parsed };
+  return { status: "found", parsed: buildParsed(caller, text, false) };
 }
 
 function addr() {
@@ -105,26 +129,30 @@ export function createPayment(amount = 0.02): Payment {
   return { id: `pay_${now.toString(36)}`, address: addr(), amount, received: 0, confirmations: 0, createdAt: now, expiresAt: now + 15 * 60_000, status: "waiting" };
 }
 
-export const ZEC_USD = 471.3;
+export const ZEC_USD = ZEC_NOW.usd;
 export const usdOf = (zec: number) => `$${(zec * ZEC_USD).toFixed(2)}`;
 
 export const MAKING_STEPS = [
-  { key: "prices", title: "Get prices", body: "1,440 one-minute candles from CoinGecko" },
+  { key: "prices", title: "Get prices", body: "Real ZEC/USD daily candles (Yahoo Finance and CoinGecko)" },
   { key: "result", title: "Work out the result", body: "Peak, low, now and the $100 result" },
-  { key: "notarize", title: "Notarize on Zcash", body: "Write the receipt hash to the public ledger" },
+  { key: "notarize", title: "Notarize on Zcash", body: "Chain the receipt hash (testnet write simulated in this demo)" },
   { key: "memo", title: "Send memo to your wallet", body: "A copy that only you can read" },
 ] as const;
 
-/** Builds the finished receipt for a paid draft. The numbers are a seeded stand-in for the real candles. */
+/** Builds the finished receipt for a paid draft from the real daily candles (same rules as scripts/real-data/gen.py). */
 export function makeReceipt(draft: Draft, id: number): Receipt {
   const p = draft.parsed;
-  const r = rng(id * 31 + 7);
   const long = p.direction === "long";
-  const spread = p.coin.kind === "meme" ? 1.6 : 0.2;
-  const peak = p.callPrice * (1 + (0.06 + r() * spread) * (long ? 1 : 0.3));
-  const low = p.callPrice * (1 - (0.05 + r() * spread * 0.6) * (long ? 0.6 : 1));
-  const now = p.callPrice * (0.82 + r() * (p.coin.kind === "meme" ? 2.4 : 0.4));
-  const hit = long ? peak >= p.callPrice * p.targetMult : low <= p.callPrice * p.targetMult;
+  const d0 = p.postedAt.slice(0, 10);
+  const d1 = p.deadline.slice(0, 10);
+  const win = ZEC_DAILY.filter(([d]) => d >= d0 && d <= d1);
+  const first = win[0];
+  const callPrice = first ? first[1] : p.callPrice;
+  const peak = win.length ? Math.max(...win.map((c) => c[2])) : callPrice;
+  const low = win.length ? Math.min(...win.map((c) => c[3])) : callPrice;
+  const now = win.length ? win[win.length - 1][4] : ZEC_NOW.usd;
+  const target = callPrice * p.targetMult;
+  const hitDay = win.find((c) => (long ? c[2] >= target : c[3] <= target));
   const e = ledgerEntry(id);
   return {
     id,
@@ -136,13 +164,13 @@ export function makeReceipt(draft: Draft, id: number): Receipt {
     targetLabel: p.targetLabel,
     targetMult: p.targetMult,
     deadline: p.deadline,
-    callPrice: p.callPrice,
+    callPrice,
     peak,
     low,
     now,
-    result: long ? now / p.callPrice : p.callPrice / now,
-    verdict: hit ? "called" : "missed",
-    hitAt: hit ? new Date(new Date(p.postedAt).getTime() + 86_400_000).toISOString() : undefined,
+    result: long ? now / callPrice : callPrice / now,
+    verdict: hitDay ? "called" : "missed",
+    hitAt: hitDay ? `${hitDay[0]}T12:00:00Z` : undefined,
     hash: e.hash,
     prevHash: e.prevHash,
     tx: e.tx,
@@ -153,46 +181,7 @@ export function makeReceipt(draft: Draft, id: number): Receipt {
   };
 }
 
-/** Report card for one caller: the last few calls, drawn from the posts that were entered. */
+/** Report card for one caller: only the real calls we have for that handle. Nothing is made up to fill the card. */
 export function reportFor(handle: string, count: number, base: Receipt[]): Receipt[] {
-  const mine = base.filter((r) => r.caller === handle);
-  if (mine.length >= count) return mine.slice(0, count);
-  const out = [...mine];
-  const r = rng(handle.length * 977 + count);
-  for (let i = out.length; i < count; i++) {
-    const id = 4100 - i - handle.length;
-    const call = 480 + r() * 60;
-    const dir = r() > 0.75 ? "short" : "long";
-    const target = Math.round((call * (dir === "long" ? 1.1 + r() * 0.5 : 0.78)) / 10) * 10;
-    const now = call * (0.85 + r() * 0.35);
-    const peak = call * (1.05 + r() * 0.2);
-    const low = call * (0.85 + r() * 0.1);
-    const hit = dir === "long" ? peak >= target : low <= target;
-    const e = ledgerEntry(id);
-    const posted = new Date(Date.parse("2026-12-18T14:02:00Z") - i * 6 * 86_400_000 - r() * 86_400_000).toISOString();
-    out.push({
-      id,
-      caller: handle,
-      postedAt: posted,
-      text: `$ZEC ${dir === "long" ? "to" : "under"} $${target}`,
-      coin: COINS.ZEC,
-      direction: dir,
-      targetLabel: `${dir === "short" ? "under " : ""}$${target}`,
-      targetMult: target / call,
-      deadline: new Date(Date.parse(posted) + 7 * 86_400_000).toISOString(),
-      callPrice: call,
-      peak,
-      low,
-      now,
-      result: dir === "long" ? now / call : call / now,
-      verdict: hit ? "called" : "missed",
-      hash: e.hash,
-      prevHash: e.prevHash,
-      tx: e.tx,
-      block: e.block,
-      writtenAt: posted,
-      seed: id,
-    });
-  }
-  return out;
+  return base.filter((r) => r.caller.toLowerCase() === handle.toLowerCase()).slice(0, count);
 }

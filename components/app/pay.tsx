@@ -190,7 +190,7 @@ export function PayFlow() {
   /* ---- waiting ---- */
   return (
     <div className="mx-auto max-w-[980px]">
-      {header("Pay to get your receipt", "Scan with any Zcash wallet that sends shielded payments.")}
+      {header("Pay to get your receipt", "Testnet demo: this address and payment are simulated, no real ZEC moves. In production, scan with any Zcash wallet that sends shielded payments.")}
       <div className="mt-8 grid items-start gap-5 md:grid-cols-[320px_1fr]">
         <Card className="p-5">
           <div className="mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl bg-white p-2.5">

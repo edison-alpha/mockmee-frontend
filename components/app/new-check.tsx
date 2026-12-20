@@ -221,6 +221,9 @@ export function NewCheck() {
                 <m.div key="result" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                   {result.status === "invalid" && <Notice title="This is not a link to one post" body="Paste the full address of a single X post, like x.com/name/status/123…" />}
                   {result.status === "unreadable" && <Notice title="We could not open this post" body="The post may be deleted or private. Use the text or a screenshot instead." />}
+                  {result.status === "unpriced" && (
+                    <Notice title={`Found ${result.coin.symbol}, but it has no price to check`} body={`@${result.caller}: “${result.text}” ${result.reason}`} />
+                  )}
                   {result.status === "none" && (
                     <NoCall
                       caller={result.caller}
@@ -261,7 +264,7 @@ export function NewCheck() {
               <div className="flex items-center justify-between rounded-2xl bg-surface-2 px-5 py-4 text-[14px]">
                 <span className="text-mute">You pay</span>
                 <span className="font-semibold text-white">
-                  0.02 ZEC <span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">about {usdOf(0.02)}</span>
+                  0.02 TAZ <span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">Zcash testnet, payment simulated in this demo</span>
                 </span>
               </div>
               <div className="mt-3 flex items-center justify-between gap-4 rounded-2xl bg-surface-2 px-5 py-4">

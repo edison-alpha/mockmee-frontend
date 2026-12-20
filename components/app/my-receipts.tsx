@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Download, Plus, Receipt as ReceiptIcon } from "lucide-react";
 import { dayShort, mult } from "@/lib/app/format";
-import { sparkline } from "@/lib/app/prices";
+import { sparkFor } from "@/lib/app/prices";
 import { useApp } from "@/lib/app/store";
 import { cn } from "@/lib/utils";
 import { CallerAvatar } from "./bits";
@@ -94,7 +94,7 @@ export function MyReceipts() {
                     </span>
                   </span>
                 </span>
-                <Spark className="hidden md:block" values={sparkline(r.seed, r.result >= 1)} up={r.result >= 1} />
+                <Spark className="hidden md:block" values={sparkFor(r)} up={r.result >= 1} />
                 <span className={cn("text-right text-[20px] font-bold md:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
                 <span className="hidden md:block">
                   <VerdictChip verdict={r.verdict} />

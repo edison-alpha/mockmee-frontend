@@ -223,7 +223,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
         <div className="flex items-center justify-end gap-2 phone:flex-1">
           <span className="hidden items-center gap-2 px-1 text-[13px] font-medium text-ink-2 min-[1000px]:inline-flex">
             <Image src="/landing/zec.svg" alt="" width={24} height={24} className="size-6 rounded-full" unoptimized />
-            Zcash mainnet
+            Zcash testnet · demo
           </span>
           {pathname !== "/check" && (
             <Btn href="/check" size="sm" icon={<Plus size={15} strokeWidth={2.4} />} className="phone:hidden">

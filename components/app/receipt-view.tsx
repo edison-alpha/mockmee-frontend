@@ -173,7 +173,7 @@ export function ReceiptView() {
                 {hashShort(r.prevHash)}
               </Row>
               <Row label="Transaction" mono>
-                {hashShort(r.tx)}
+                {r.tx ? hashShort(r.tx) : "Testnet write simulated"}
               </Row>
             </div>
             <Link href={`/ledger?entry=${r.id}`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-ink-2 transition-colors hover:text-white">
