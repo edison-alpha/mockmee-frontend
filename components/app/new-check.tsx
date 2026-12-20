@@ -59,6 +59,7 @@ export function NewCheck() {
   const linkBad = touched && link.trim().length > 0 && !linkOk;
 
   async function run(m: Mode, input: string) {
+    setPayError(null);
     const id = ++runId.current;
     setPhase("reading");
     setResult(null);
@@ -125,6 +126,13 @@ export function NewCheck() {
     setReadError(null);
   }
 
+  function updateManualPost(value: string, field: "text" | "time") {
+    if (field === "text") setText(value);
+    else setPostedAt(value);
+    switchMode(mode);
+    setPayError(null);
+  }
+
   const [publish, setPublish] = useState(false);
 
   /** Applies one edit from the "Check what we found" cells and remembers which field changed. */
@@ -134,18 +142,19 @@ export function NewCheck() {
   }
 
   async function pay() {
-    if (!parsed || paying) return;
+    const evidence = result?.status === "none" ? result.record : undefined;
+    if ((!parsed && !evidence) || paying) return;
     setPaying(true);
     setPayError(null);
     try {
-      const order = await api.createOrder({
+      const order = parsed ? await api.createOrder({
         read_id: readId,
         confirmed: { coin: { symbol: parsed.coin.symbol, pair: parsed.coin.pair }, direction: parsed.direction, target_label: parsed.targetLabel, target_mult: String(parsed.targetMult), deadline: parsed.deadline },
         edited_fields: edited,
         publish,
         return_address: memoAddress || null,
-      });
-      actions.setDraft({ parsed, readId, edited, memoAddress, publish });
+      }) : await api.createOrder({ evidence: evidence! });
+      actions.setDraft(parsed ? { parsed, readId, edited, memoAddress, publish } : { kind: "evidence", publish: false });
       actions.setPayment(paymentFrom(order));
       router.push("/check/pay");
     } catch (e) {
@@ -161,7 +170,7 @@ export function NewCheck() {
   const found = result?.status === "found" || result?.status === "ambiguous";
   const postRead = phase === "result" && (found || result?.status === "none");
   const unreadable = phase === "result" && result?.status === "unreadable";
-  const canPay = result?.status === "found" && parsed;
+  const canPay = (result?.status === "found" && !!parsed) || (result?.status === "none" && !!result.record);
   const unscored = result?.status === "none" ? result : undefined;
 
   return (
@@ -227,8 +236,8 @@ export function NewCheck() {
 
           {mode === "text" && (
             <div className="mt-5">
-              <TextArea label="Text of the post" placeholder="Paste the text of one X post" value={text} onChange={(e) => setText(e.target.value)} />
-              <Field className="mt-4" label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
+              <TextArea label="Text of the post" placeholder="Paste the text of one X post" value={text} onChange={(e) => updateManualPost(e.target.value, "text")} />
+              <Field className="mt-4" label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => updateManualPost(e.target.value, "time")} />
               <Btn className="mt-4" disabled={!text.trim() || !postedAt.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("text", text)} iconRight={<ArrowRight size={16} />}>
                 Read the post
               </Btn>
@@ -253,12 +262,12 @@ export function NewCheck() {
                       <p className="truncate text-[14px] font-medium text-white">{shot.name}</p>
                       <p className="text-[12px] text-mute">{shot.size} · stays on this device</p>
                     </div>
-                    <Btn size="sm" variant="ghost" onClick={() => setShot(null)}>
+                    <Btn size="sm" variant="ghost" onClick={() => { setShot(null); updateManualPost("", "text"); }}>
                       Replace
                     </Btn>
                   </div>
-                  <TextArea label="Type the text shown in the screenshot" value={text} onChange={(e) => setText(e.target.value)} />
-                  <Field label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => setPostedAt(e.target.value)} />
+                  <TextArea label="Type the text shown in the screenshot" value={text} onChange={(e) => updateManualPost(e.target.value, "text")} />
+                  <Field label="Posted at (UTC)" placeholder="2026-12-18 14:02" value={postedAt} onChange={(e) => updateManualPost(e.target.value, "time")} />
                   <Btn disabled={!text.trim() || !postedAt.trim() || phase === "reading"} loading={phase === "reading"} onClick={() => void run("shot", text)} iconRight={<ArrowRight size={16} />}>
                     Read the post
                   </Btn>
@@ -327,13 +336,17 @@ export function NewCheck() {
 
           {canPay && (
             <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
+              {unscored && <div className="mb-4">
+                <h3 className="text-[17px] font-semibold text-white">Get an evidence receipt</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-mute">Keep the post private and record its receipt hash on Zcash testnet. No prediction score or price target is needed.</p>
+              </div>}
               <div className="flex items-center justify-between rounded-2xl bg-surface-2 px-5 py-4 text-[14px]">
                 <span className="text-mute">You pay</span>
                 <span className="font-semibold text-white">
-                  {quote.data ? quote.data.amount_zec : "0.02"} ZEC {quote.data && <><span className="px-1.5 text-dim">·</span> <span className="font-normal text-ink-2">about ${quote.data.usd}</span></>}
+                  {quote.data ? Number(quote.data.amount_zec) + " TAZ" : "See wallet request"}
                 </span>
               </div>
-              <div className="mt-3 flex items-center justify-between gap-4 rounded-2xl bg-surface-2 px-5 py-4">
+              {!unscored && <div className="mt-3 flex items-center justify-between gap-4 rounded-2xl bg-surface-2 px-5 py-4">
                 <div className="min-w-0">
                   <p className="text-[14px] font-semibold text-white">Show on Explore</p>
                   <p className="mt-0.5 text-[12.5px] leading-snug text-mute">
@@ -341,14 +354,14 @@ export function NewCheck() {
                   </p>
                 </div>
                 <Switch checked={publish} onChange={setPublish} label="Show this receipt on Explore" />
-              </div>
+              </div>}
               {payError && <p className="mt-4 text-[13px] text-down">{payError}</p>}
               <Btn size="lg" block className="mt-4" loading={paying} onClick={() => void pay()} iconRight={<ArrowRight size={16} />}>
-                Continue to payment
+                Pay with Address
               </Btn>
               <p className="mt-4 flex items-center gap-2 text-[12px] text-dim">
                 <Lock size={13} />
-                You pay only after you confirm. No account, no email.
+                Get a fresh testnet address and QR code. No funds move until you send TAZ.
               </p>
             </m.div>
           )}
@@ -366,7 +379,10 @@ export function NewCheck() {
                 {showUsd && <p className="mt-3 text-[12px] text-dim">Peak, low and result are calculated after payment.</p>}
               </>
             ) : unscored ? (
-              <DraftPreview result={unscored} onPrices={() => setShowPrices(true)} />
+              <>
+                <DraftPreview result={unscored} onPrices={() => setShowPrices(true)} onPay={() => void pay()} paying={paying} />
+                {payError && <p role="alert" className="mt-3 text-sm text-down">{payError}</p>}
+              </>
             ) : (
               <div className="flex min-h-[360px] flex-col items-center justify-center rounded-[26px] border border-dashed border-white/10 bg-surface px-6 text-center">
                 <AsciiReceipt active={phase === "reading"} />
@@ -432,7 +448,7 @@ function NoCall({ result, onAnother }: { result: Extract<ParseResult, { status: 
       </div>
       <MentionPrices result={result} />
       <div className="mt-5 flex flex-wrap gap-3">
-        {result.record && <Btn onClick={() => saveProof(result.record!)}>Download signed post</Btn>}
+        {result.record && <Btn variant="secondary" onClick={() => saveProof(result.record!)}>Download signed post · Free</Btn>}
         <Btn variant="secondary" onClick={onAnother}>
           Check another post
         </Btn>
@@ -617,7 +633,7 @@ function MentionPrice({ query }: { query: string }) {
   </div>;
 }
 
-function DraftPreview({ result, onPrices }: { result: Extract<ParseResult, { status: "none" }>; onPrices: () => void }) {
+function DraftPreview({ result, onPrices, onPay, paying }: { result: Extract<ParseResult, { status: "none" }>; onPrices: () => void; onPay: () => void; paying: boolean }) {
   const detected = postMarkets(result.text);
   const record = result.record;
   const history = record?.body.zec_usd;
@@ -656,7 +672,8 @@ function DraftPreview({ result, onPrices }: { result: Extract<ParseResult, { sta
           <div className="py-3"><dt className="text-mute">SHA-256</dt><dd className="mt-1 break-all font-mono text-xs">{record.sha256}</dd></div>
         </>}
       </dl>
-      <p className="mt-3 text-[13px] text-mute">{record ? "This signed record preserves the post and its source. Live prices are separate. No score, payment or ledger entry." : "A scored receipt needs a measurable ZEC prediction."}</p>
+      <p className="mt-3 text-[13px] text-mute">{record ? "Download the signed post for free or pay for a private evidence receipt with a public hash on Zcash testnet." : "Read the post again to get a signed record."}</p>
+      {record && <Btn block className="mt-4" loading={paying} onClick={onPay} iconRight={<ArrowRight size={16} />}>Pay with Address</Btn>}
       <Btn size="sm" variant="secondary" className="mt-4" onClick={onPrices}>Check token prices</Btn>
     </Card>
   );

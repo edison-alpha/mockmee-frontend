@@ -43,7 +43,10 @@ export function PayFlow() {
   // Ask the backend where the payment is. It sees the Zcash network, we only show what it says.
   const orderId = pay?.id;
   const token = pay?.token;
-  const settled = pay?.status === "expired" || pay?.status === "confirmed";
+  const settled = pay?.status === "confirmed";
+  useEffect(() => {
+    if (settled && draft) router.replace("/check/making");
+  }, [settled, draft, router]);
   useEffect(() => {
     if (!orderId || !token || settled) return;
     let live = true;
@@ -55,7 +58,6 @@ export function PayFlow() {
         if (!live) return;
         applyOrder(o);
         setProblem(null);
-        if (o.status === "confirmed") setTimeout(() => router.push("/check/making"), 700);
       } catch (e) {
         if (live) setProblem(e instanceof ApiError ? e.message : "Lost the connection. Trying again.");
       } finally {
@@ -68,11 +70,12 @@ export function PayFlow() {
       live = false;
       clearInterval(t);
     };
-  }, [orderId, token, settled, router]);
+  }, [orderId, token, settled, pay?.expiresAt]);
 
   function applyOrder(o: OrderState) {
     actions.patchPayment({
-      status: o.status === "failed" ? "expired" : o.status,
+      status: o.status === "failed" || o.status === "late_payment" ? "expired" : o.status,
+      ...(o.pay && { uri: o.pay.zip321_uri, address: o.pay.address }),
       received: Number(o.received_zec),
       confirmations: o.confirmations,
       confirmationsRequired: o.confirmations_required,
@@ -117,11 +120,12 @@ export function PayFlow() {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(pay.address);
-    } catch {}
-    toast({ text: "Address copied" });
+      toast({ text: "Address copied" });
+    } catch { toast({ text: "Select the full address and copy it manually." }); }
   };
   const uri = pay.uri;
-  const remaining = Math.max(0, +(pay.amount - pay.received).toFixed(4));
+  const remaining = Math.max(0, +(pay.amount - pay.received).toFixed(8));
+  const evidence = draft.kind === "evidence";
 
   const header = (title: string, sub: string) => (
     <>
@@ -134,7 +138,7 @@ export function PayFlow() {
   if (pay.status === "expired") {
     return (
       <div className="mx-auto max-w-[920px]">
-        {header("This payment request expired", "No money moved. Start a fresh request to try again.")}
+        {header("This payment request expired", "If you already sent TAZ, do not pay again. Keep this page open while the wallet syncs.")}
         <Card className="mt-8 max-w-[560px] p-6">
           <div className="flex items-center justify-between">
             <Chip tone="bad" icon={<Clock size={12} />}>
@@ -144,11 +148,11 @@ export function PayFlow() {
           </div>
           <p className="mt-5 text-[12px] text-mute">Amount</p>
           <p className="mt-1 text-[30px] font-bold text-white">
-            {pay.amount.toFixed(4)} <span className="text-[16px] font-semibold text-mute">ZEC</span>
+            {pay.amount} <span className="text-[16px] font-semibold text-mute">TAZ</span>
           </p>
           <p className="mt-4 text-[13px] leading-relaxed text-mute">Each request uses a fresh address and a 15 minute window. Sending to an old address will not count.</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Btn loading={renewing} onClick={() => void renew()}>
+            <Btn disabled={pay.received > 0} loading={renewing} onClick={() => void renew()}>
               New payment request
             </Btn>
             <Btn variant="secondary" href="/check" onClick={() => actions.setPayment(null)}>
@@ -169,13 +173,13 @@ export function PayFlow() {
         <Card className="mt-8 max-w-[640px] p-6 sm:p-7">
           <div className="flex items-center justify-between gap-3">
             <Chip tone="ok" icon={<Check size={12} />}>
-              {pay.received.toFixed(4)} ZEC seen
+              {pay.received} TAZ seen
             </Chip>
             <span className="text-[12px] text-mute">Keep this tab open, or come back later</span>
           </div>
           <p className="mt-6 text-[12px] text-mute">Amount</p>
           <p className="mt-1 text-[36px] font-bold leading-none text-white">
-            {pay.received.toFixed(4)} <span className="text-[18px] font-semibold text-mute">ZEC</span>
+            {pay.received} <span className="text-[18px] font-semibold text-mute">TAZ</span>
           </p>
           <div className="mt-6 flex items-center gap-3">
             <Chip tone="warn" icon={<Clock size={12} />}>
@@ -189,7 +193,7 @@ export function PayFlow() {
           </div>
           <p className="mt-4 text-[13px] text-mute">{c >= pay.confirmationsRequired ? "Confirmed. Starting your receipt." : `About ${pay.confirmationsRequired - c} more block${pay.confirmationsRequired - c === 1 ? "" : "s"}. Zcash makes a block roughly every 75 seconds.`}</p>
           <ul className="mt-6 space-y-3 text-[14px]">
-            {["Get prices", "Work out the result", "Notarize on Zcash"].map((t) => (
+            {(evidence ? ["Sign the post evidence", "Record the hash on the ledger"] : ["Get prices", "Work out the result", "Notarize on Zcash"]).map((t) => (
               <li key={t} className="flex items-center gap-3 text-dim">
                 <span className="size-5 rounded-full ring-1 ring-inset ring-white/15" />
                 {t}
@@ -217,9 +221,9 @@ export function PayFlow() {
           </Card>
           <Card className="p-6">
             <dl className="divide-y divide-white/[0.05] text-[14px]">
-              <Line k="Requested" v={`${pay.amount.toFixed(4)} ZEC`} />
-              <Line k="Received" v={`${pay.received.toFixed(4)} ZEC`} />
-              <Line k="Still to pay" v={`${remaining.toFixed(4)} ZEC`} strong />
+              <Line k="Requested" v={`${pay.amount.toFixed(8)} TAZ`} />
+              <Line k="Received" v={`${pay.received.toFixed(8)} TAZ`} />
+              <Line k="Still to pay" v={`${remaining.toFixed(8)} TAZ`} strong />
               <Line k="Same address" v={middle(pay.address, 10, 10)} mono />
             </dl>
             <div className="mt-4 flex items-center justify-between gap-3">
@@ -227,7 +231,7 @@ export function PayFlow() {
                 Expires in {countdown(left)}
               </Chip>
             </div>
-            <p className="mt-4 text-[13px] leading-relaxed text-mute">If you stop here, the partial amount goes back to you minus the network fee.</p>
+            <Btn className="mt-4" variant="secondary" onClick={copy}>Copy address</Btn>
           </Card>
         </div>
       </div>
@@ -237,7 +241,7 @@ export function PayFlow() {
   /* ---- waiting ---- */
   return (
     <div className="mx-auto max-w-[980px]">
-      {header("Pay to get your receipt", "Scan with a Zcash testnet wallet that supports shielded payments.")}
+      {header(evidence ? "Pay for your evidence receipt" : "Pay to get your receipt", "Scan the QR code or copy the address. Use a Zcash testnet wallet only.")}
       <div className="mt-8 grid items-start gap-5 md:grid-cols-[320px_1fr]">
         <Card className="p-5">
           <div className="mx-auto aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl bg-white p-2.5">
@@ -254,9 +258,9 @@ export function PayFlow() {
             <div>
               <p className="text-[12px] text-mute">Amount</p>
               <p className="mt-1 text-[34px] font-bold leading-none text-white">
-                {pay.amount.toFixed(4)} <span className="text-[17px] font-semibold text-mute">ZEC</span>
+                {pay.amount} <span className="text-[17px] font-semibold text-mute">TAZ</span>
               </p>
-              <p className="mt-1.5 text-[12px] text-dim">about ${pay.usd}</p>
+              <p className="mt-1.5 text-[12px] text-dim">Zcash testnet only</p>
             </div>
             <Chip icon={<Clock size={12} />} className={cn(left < 120_000 && "bg-[#2d2410] text-warn")}>
               Expires in {countdown(left)}
@@ -265,13 +269,13 @@ export function PayFlow() {
 
           <p className="mt-6 text-[13px] text-mute">Send to this address (new for this check)</p>
           <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-surface-2 py-1.5 pl-4 pr-1.5">
-            <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{middle(pay.address, 14, 12)}</code>
+            <code className="min-w-0 flex-1 select-all break-all py-2 font-mono text-[13px] text-ink">{pay.address}</code>
             <IconBtn label="Copy address" onClick={copy}>
               <Copy size={16} />
             </IconBtn>
           </div>
 
-          <Field className="mt-5" label="Where should the receipt memo go? (optional)" icon={<Wallet size={16} />} placeholder="Paste a one-time shielded address" value={memo} onChange={(e) => setMemo(e.target.value)} onBlur={() => void saveReturnAddress()} />
+          {!evidence && <Field className="mt-5" label="Where should the receipt memo go? (optional)" icon={<Wallet size={16} />} placeholder="Paste a one-time shielded address" value={memo} onChange={(e) => setMemo(e.target.value)} onBlur={() => void saveReturnAddress()} />}
 
           <p className="mt-5 flex items-center gap-2.5 text-[13px] text-mute">
             <Loader2 size={15} className="mm-spin text-dim" />

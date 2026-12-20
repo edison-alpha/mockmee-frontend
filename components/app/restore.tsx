@@ -76,12 +76,12 @@ export function RestoreFlow() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-semibold text-white">@{r.caller}</span>
                 <span className="block truncate text-[12px] text-mute">
-                  ${r.coin.symbol} {r.direction === "short" ? "" : "to "}
+                  {r.evidence ? "Evidence #" + r.id : "$" + r.coin.symbol + (r.direction === "short" ? " " : " to ")}
                   {r.targetLabel} · {dayShort(r.postedAt)}
                 </span>
               </span>
               <VerdictChip verdict={r.verdict} className="hidden sm:inline-flex" />
-              <span className={cn("w-14 text-right text-[15px] font-semibold", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
+              {!r.evidence && <span className={cn("w-14 text-right text-[15px] font-semibold", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>}
             </Link>
           ))}
         </Card>

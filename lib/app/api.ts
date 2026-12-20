@@ -71,6 +71,7 @@ export type ApiParsed = {
 };
 
 export type ApiReceipt = {
+  evidence?: Receipt["evidence"];
   seq: number;
   caller: string;
   posted_at: string;
@@ -117,6 +118,7 @@ const toParsed = (p: ApiParsed): Parsed => ({
 });
 
 export const toReceipt = (r: ApiReceipt): Receipt => ({
+  evidence: r.evidence,
   id: r.seq,
   caller: r.caller,
   postedAt: r.posted_at,
@@ -174,7 +176,7 @@ function toParseResult(r: ApiRead): ParseResult {
   return r;
 }
 
-export type OrderRequest = {
+export type OrderRequest = { evidence: import("./types").PostRecord } | {
   read_id: string;
   confirmed: { coin: { symbol: string; pair: string }; direction: Direction; target_label: string; target_mult: string; deadline: string };
   edited_fields: string[];
@@ -188,7 +190,7 @@ export type OrderCreated = { order_id: string; order_token: string; status: "wai
 /** Where an order is. `stage` is only set after payment is confirmed. */
 export type OrderState = {
   order_id: string;
-  status: "waiting" | "underpaid" | "confirming" | "confirmed" | "expired" | "failed";
+  status: "waiting" | "underpaid" | "confirming" | "confirmed" | "expired" | "failed" | "late_payment";
   received_zec: string;
   remaining_zec?: string;
   confirmations: number;

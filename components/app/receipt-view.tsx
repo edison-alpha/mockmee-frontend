@@ -85,7 +85,7 @@ export function ReceiptView() {
           >
             Download
           </Btn>
-          {isMine && !r.published && (
+          {isMine && !r.published && !r.evidence && (
             <Btn
               size="sm"
               variant="secondary"
@@ -103,12 +103,19 @@ export function ReceiptView() {
               Publish
             </Btn>
           )}
-          <Btn size="sm" icon={<Share2 size={15} />} onClick={() => setShare(true)}>
-            Share
+          <Btn size="sm" icon={<Share2 size={15} />} onClick={async () => {
+            if (!r.evidence) return setShare(true);
+            try {
+              await navigator.clipboard.writeText(shareLink(r));
+              toast({ text: "Private link copied. Anyone with this link can read the post." });
+            } catch { toast({ text: "Copy the private link from your address bar." }); }
+          }}>
+            {r.evidence ? "Copy private link" : "Share"}
           </Btn>
         </div>
       </div>
 
+      {r.evidence ? <EvidenceReceipt r={r} post={r.evidence} /> : <>
       <div className="mt-6 grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
         <Card className="p-6 sm:p-7">
           <div className="flex items-center justify-between gap-3">
@@ -213,8 +220,40 @@ export function ReceiptView() {
 
       <p className="mt-6 text-[12px] text-dim">Price data by CoinGecko. Not financial advice. mockme shows what happened, not what will.</p>
       <ShareModal r={r} open={share} onClose={() => setShare(false)} />
+      </>}
     </div>
   );
+}
+
+function EvidenceReceipt({ r, post }: { r: Receipt; post: NonNullable<Receipt["evidence"]> }) {
+  return <div className="mt-6 grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
+    <Card className="min-w-0 p-6 sm:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-display text-xl font-bold text-white">Evidence receipt #{r.id}</h1>
+        <Chip icon={<Lock size={12} />}>Private</Chip>
+      </div>
+      <div className="mt-6 flex items-center gap-3">
+        <CallerAvatar name={post.caller} size={40} />
+        <div><p className="font-semibold text-white">@{post.caller}</p>
+          <p className="text-xs text-mute">{postedLong(post.posted_at)}</p></div>
+      </div>
+      <blockquote className="my-6 whitespace-pre-wrap break-words text-xl leading-relaxed text-ink">
+        <PostText text={post.text} />
+      </blockquote>
+      <Row label="Source">{post.post_url ? <a href={post.post_url} className="text-teal" target="_blank" rel="noreferrer">X post ↗</a> : "User-provided text"}</Row>
+      <Row label="Recorded">{postedLong(post.observed_at)}</Row>
+      <p className="mt-4 text-sm text-mute">This receipt preserves the post and its source. It has no prediction score. Anyone with your private link can read it.</p>
+    </Card>
+    <Card className="min-w-0 p-6">
+      <h2 className="flex items-center gap-2 font-semibold text-white"><ShieldCheck size={17} className="text-up" />Receipt ledger</h2>
+      <p className="mt-4 text-xs text-mute">SHA-256</p>
+      <p className="mt-1 break-all font-mono text-xs">{r.hash}</p>
+      <Row label="Zcash memo">{r.tx ? "Block " + r.block : "Pending"}</Row>
+      {r.tx && <p className="break-all font-mono text-xs text-mute">{r.tx}</p>}
+      <p className="mt-4 text-sm text-mute">The public testnet output follows the shielded memo. Check the ledger for confirmation.</p>
+      <Btn className="mt-5" variant="secondary" href={`/ledger?entry=${r.id}`}>View on ledger</Btn>
+    </Card>
+  </div>;
 }
 
 function ShareModal({ r, open, onClose }: { r: Receipt; open: boolean; onClose: () => void }) {

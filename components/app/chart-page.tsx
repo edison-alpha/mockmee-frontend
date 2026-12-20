@@ -20,6 +20,7 @@ export function ChartPage() {
   const toast = useToast();
   const [range, setRange] = useState<Range>("call");
   if (!r) return gate;
+  if (r.evidence) return <Btn href={receiptHref(r)}>Open evidence receipt</Btn>;
 
   const meme = r.coin.kind === "meme";
   const sinceCall = ((r.now - r.callPrice) / r.callPrice) * 100;

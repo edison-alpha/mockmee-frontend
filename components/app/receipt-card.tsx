@@ -6,7 +6,8 @@ import { MiniChart } from "./chart";
 import { price } from "@/lib/app/price-label";
 import { StatTile, Chip } from "./ui";
 
-export function VerdictChip({ verdict, className }: { verdict: "called" | "missed"; className?: string }) {
+export function VerdictChip({ verdict, className }: { verdict: Receipt["verdict"]; className?: string }) {
+  if (verdict === "unscored") return <Chip className={className}>Evidence</Chip>;
   return verdict === "called" ? (
     <Chip tone="ok" icon={<TrendingUp size={12} />} className={className}>
       Called it

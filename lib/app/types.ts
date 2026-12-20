@@ -9,6 +9,8 @@ type Sample = { at: string; usd: string };
 export type PostRecord = SignedRecord<{
   kind: "mockmee.post.v1";
   text_source: string;
+  symbols?: string[];
+  contracts?: string[];
   posted_at: string;
   observed_at: string;
   post_url?: string;
@@ -32,9 +34,10 @@ export type Coin = {
 };
 
 export type Direction = "long" | "short";
-export type Verdict = "called" | "missed";
+export type Verdict = "called" | "missed" | "unscored";
 
 export type Receipt = {
+  evidence?: PostRecord["body"];
   /** Ledger entry number. */
   id: number;
   caller: string;
@@ -116,7 +119,8 @@ export type Payment = {
   status: PayStatus;
 };
 
-export type Draft = {
+export type Draft = { kind: "evidence"; publish: false } | {
+  kind?: "prediction";
   parsed: Parsed;
   /** Id of the AI read this draft came from. */
   readId: string;

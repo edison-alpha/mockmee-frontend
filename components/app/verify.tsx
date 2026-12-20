@@ -34,8 +34,9 @@ export function Verify({ initialId }: { initialId?: string }) {
         }
         if (data?.body || data?.signature) {
           if (!await verifyProof(data)) return setOut({ outcome: "bad", message: "The file does not match the mockme testnet signature." });
-          return setOut({ outcome: "signed", hash: data.sha256, text: String(data.body.text),
-            label: data.body.kind === "mockmee.post.v1" ? "Post record" : "Receipt #" + data.body.seq });
+          const evidence = data.body.evidence as { text: string } | undefined;
+          return setOut({ outcome: "signed", hash: data.sha256, text: String(evidence?.text ?? data.body.text),
+            label: data.body.kind === "mockmee.post.v1" ? "Post record" : (evidence ? "Evidence receipt #" : "Receipt #") + data.body.seq });
         }
         if (data?.receipts?.length !== 1) return setOut({ outcome: "bad", message: "Choose a single receipt or signed proof." });
         const receipt = data.receipts[0];
@@ -107,7 +108,7 @@ export function Verify({ initialId }: { initialId?: string }) {
           <summary className="cursor-pointer text-teal">Verify without the mockme API</summary>
           <p className="mt-3">Save the signed proof from a paid receipt and <a href="/verify-zcash.mjs" download className="text-teal underline">download the verifier</a>. With Node.js 22 or newer, run this command using your file name.</p>
           <code className="my-3 block break-all rounded-lg bg-black/30 p-3 text-ink">node verify-zcash.mjs receipt.json</code>
-          <p>The signature is checked locally. Only the derived address goes to testnet.zec.rocks. Set LIGHTWALLETD to another trusted testnet server to cross-check. Unscored posts have no public output.</p>
+          <p>The signature is checked locally. Only the derived address goes to testnet.zec.rocks. Set LIGHTWALLETD to another trusted testnet server to cross-check. Free post downloads have no public output.</p>
         </details>
       </Card>
 
@@ -151,11 +152,13 @@ function Result({ out }: { out: VerifyOutcome }) {
             {ok ? (
               r ? (
                 <>
-                  @{r.caller} · ${r.coin.symbol} · {mult(r.result)} · written {dayShort(r.writtenAt)}
+                  @{r.caller} · {r.evidence ? "Evidence receipt" : "$" + r.coin.symbol + " · " + mult(r.result)} · written {dayShort(r.writtenAt)}
                 </>
               ) : (
                 <>Entry #{out.seq} is in the ledger. This receipt is private, so its contents are not shown.</>
               )
+            ) : r?.evidence ? (
+              <>This file does not match the original evidence receipt.</>
             ) : r ? (
               <>
                 The file says {mult((out as Extract<VerifyOutcome, { outcome: "tampered" }>).claimedResult)}. The ledger says {mult(r.result)}.

@@ -90,13 +90,13 @@ export function MyReceipts() {
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] font-semibold text-white">@{r.caller}</span>
                     <span className="block truncate text-[13px] text-mute">
-                      ${r.coin.symbol} {r.direction === "short" ? "" : "to "}
+                      {r.evidence ? "Evidence #" + r.id : "$" + r.coin.symbol + (r.direction === "short" ? " " : " to ")}
                       {r.targetLabel} · {dayShort(r.postedAt)} · {r.published ? "Public" : "Private"}
                     </span>
                   </span>
                 </span>
                 {sparkFor(r) ? <Spark className="hidden md:block" values={sparkFor(r)!} up={r.result >= 1} /> : <span className="hidden md:block" />}
-                <span className={cn("text-right text-[20px] font-bold md:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>
+                {r.evidence ? <span className="text-sm text-mute">Signed</span> : <span className={cn("text-right text-[20px] font-bold md:text-left", r.verdict === "called" ? "text-up" : "text-down")}>{mult(r.result)}</span>}
                 <span className="hidden md:block">
                   <VerdictChip verdict={r.verdict} />
                 </span>

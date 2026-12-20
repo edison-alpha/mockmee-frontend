@@ -22,7 +22,7 @@ export function Making() {
   const finished = useRef(false);
 
   useEffect(() => {
-    if (hydrated && (!draft || !pay)) router.replace("/check");
+    if (!finished.current && hydrated && (!draft || !pay)) router.replace("/check");
   }, [hydrated, draft, pay, router]);
 
   const orderId = pay?.id;
@@ -83,14 +83,14 @@ export function Making() {
             </span>
             <span>
               <span className="block text-[14px] font-semibold text-white">Payment confirmed</span>
-              <span className="block text-[12px] text-mute">{pay ? `${pay.received.toFixed(4)} ZEC, ${pay.confirmationsRequired} confirmations` : ""}</span>
+              <span className="block text-[12px] text-mute">{pay ? `${pay.received} TAZ · ${pay.confirmationsRequired} confirmation${pay.confirmationsRequired === 1 ? "" : "s"}` : ""}</span>
             </span>
           </span>
           <span className="text-[12px] text-mute">{order ? clock(new Date().toISOString()) : ""}</span>
         </div>
 
         <ol className="mt-6 space-y-1">
-          {MAKING_STEPS.map((s, i) => {
+          {(draft?.kind === "evidence" ? [{ key: "notarizing", title: "Signing your evidence receipt", body: "The receipt opens once its hash is on the ledger. Zcash confirmation follows separately." }] : MAKING_STEPS).map((s, i) => {
             const done = order?.stage === "done" || i < step;
             const stuck = i === step && (delayed || failed) && s.key === "notarizing";
             const active = i === step && !done && !stuck;
