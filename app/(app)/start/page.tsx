@@ -19,7 +19,7 @@ export default function Start() {
           <br />
           No account needed.
         </h1>
-        <p className="mt-6 text-[15px] text-mute">Pay per check in shielded ZEC. Your receipts stay on this device.</p>
+        <p className="mt-6 text-[15px] text-mute">Get a verifiable receipt for a price call on X.</p>
 
         <div className="mt-8 grid gap-3">
           <ActionCard href="/check" icon={<Plus size={20} strokeWidth={2.4} />} primary title="Start a check" body="Paste one X post and get a receipt in about a minute." />
@@ -29,7 +29,7 @@ export default function Start() {
         <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-mute">
           <li className="inline-flex items-center gap-2">
             <Coins size={15} className="text-dim" />
-            0.02 ZEC per check
+            Checkout on Zcash testnet
           </li>
           <li className="inline-flex items-center gap-2">
             <Smartphone size={15} className="text-dim" />

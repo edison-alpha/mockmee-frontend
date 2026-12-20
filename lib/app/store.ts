@@ -50,8 +50,14 @@ export function hydrate() {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (raw) {
-      const saved = JSON.parse(raw) as Partial<State>;
-      state = { ...state, ...saved, hydrated: true };
+      const saved = JSON.parse(raw) as Partial<State> & { nextId?: number };
+      if ("nextId" in saved) {
+        // The demo used the same storage key for sample receipts and simulated orders.
+        state = { ...initial, settings: saved.settings ?? initial.settings, hydrated: true };
+        persist();
+      } else {
+        state = { ...state, ...saved, hydrated: true };
+      }
       emit();
       return;
     }

@@ -174,7 +174,7 @@ export function ReceiptView() {
           <Card className="p-6">
             <p className="flex items-center gap-2.5 text-[15px] font-semibold text-white">
               <ShieldCheck size={17} className="text-up" />
-              Notarized on Zcash
+              {r.tx ? "Notarized on Zcash" : "Receipt ledger"}
             </p>
             <div className="mt-2 divide-y divide-white/[0.04] text-[13px]">
               <Row label="Ledger entry" mono>
@@ -187,7 +187,7 @@ export function ReceiptView() {
                 {hashShort(r.prevHash)}
               </Row>
               <Row label="Transaction" mono>
-                {hashShort(r.tx)}
+                {r.tx ? hashShort(r.tx) : r.pendingNotary ? "Pending on-chain write" : "Off-chain receipt"}
               </Row>
             </div>
             <Link href={`/ledger?entry=${r.id}`} className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-ink-2 transition-colors hover:text-white">
