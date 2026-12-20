@@ -51,12 +51,12 @@ function MarketLink({ item }: { item: MarketPrice }) {
 }
 
 export function TokenMention({ label, contract, eager = true }: { label: string; contract?: string; eager?: boolean }) {
-  const symbol = label.slice(1).toUpperCase();
+  const symbol = label.replace(/^[$#]/, "").toUpperCase();
   const query = contract || symbol;
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const { data, error, loading, reload } = useApi(eager || position ? query : null, () => lookup(query));
   const prices = data?.prices.filter((item) => item.symbol.toUpperCase() === symbol) ?? [];
   const native = !contract && symbol === "ZEC";
@@ -67,8 +67,8 @@ export function TokenMention({ label, contract, eager = true }: { label: string;
     clearTimeout(timer.current);
     const rect = trigger.current!.getBoundingClientRect();
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - 332));
-    const top = rect.bottom + 260 < window.innerHeight ? rect.bottom : Math.max(12, rect.top - 250);
-    setPosition({ left, top });
+    setPosition(rect.bottom + 260 < window.innerHeight || rect.top < window.innerHeight - rect.bottom
+      ? { left, top: rect.bottom } : { left, bottom: window.innerHeight - rect.top });
     if (error || (data && Date.now() - data.fetchedAt > 60000)) reload();
   }
 
@@ -127,11 +127,11 @@ export function TokenMention({ label, contract, eager = true }: { label: string;
 }
 
 export function PostText({ text, coin }: { text: string; coin?: { symbol: string; contract?: string } }) {
-  const parts = text.split(/(https?:\/\/\S+|\$[a-zA-Z][a-zA-Z0-9]{0,14}\b)/gi);
+  const parts = text.split(/(https?:\/\/\S+|[$#][a-zA-Z][a-zA-Z0-9]{0,14}\b|\bZEC\b)/gi);
   const seen = new Set<string>();
   return parts.map((part, index) => {
-    if (index % 2 === 0 || !part.startsWith("$")) return part;
-    const symbol = part.slice(1).toUpperCase();
+    if (index % 2 === 0 || /^https?:/i.test(part)) return part;
+    const symbol = part.replace(/^[$#]/, "").toUpperCase();
     seen.add(symbol);
     return <TokenMention key={index} label={part} contract={coin?.symbol === symbol ? coin.contract : undefined} eager={seen.size <= 4} />;
   });

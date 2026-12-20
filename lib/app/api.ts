@@ -221,7 +221,8 @@ export type TopCaller = { caller: string; calls: number; avg: number; best: Rece
 
 export type Sort = "latest" | "gain" | "checked";
 export type VerifyOutcome =
-  | { outcome: "ok"; seq: number; checks: { label: string; ok: boolean; value: string }[]; receipt: Receipt | null }
+  | { outcome: "signed"; hash: string; label: string; text: string }
+  | { outcome: "ok"; pending?: boolean; seq: number; checks: { label: string; ok: boolean; value: string }[]; receipt: Receipt | null }
   | { outcome: "tampered"; seq: number; checks: { label: string; ok: boolean; value: string }[]; claimedHash: string; claimedResult: number; receipt: Receipt | null }
   | { outcome: "missing"; seq: number; headSeq: number }
   | { outcome: "bad"; message: string };
@@ -243,6 +244,7 @@ export const api = {
   returnAddress: (id: string, token: string, address: string) => post<void>(`/v1/orders/${id}/return-address`, { address }, token),
 
   receipt: async (seq: number, key?: string) => toReceipt(await call<ApiReceipt>(`/v1/receipts/${seq}${qs({ key })}`)),
+  proof: (seq: number, key?: string) => call<import("./types").SignedRecord>(`/v1/receipts/${seq}/signed${qs({ key })}`),
   series: async (seq: number, key?: string) => (await call<{ points: { t: string; p: string }[] }>(`/v1/receipts/${seq}/series${qs({ key })}`)).points.map((p): SeriesPoint => ({ t: Date.parse(p.t), p: num(p.p) })),
   publish: (seq: number, ownerToken: string) => post<void>(`/v1/receipts/${seq}/publish`, {}, ownerToken),
   receipts: async (q: { kind?: "native" | "meme"; sort?: Sort; verdict?: Verdict; caller?: string; limit?: number }) =>
@@ -266,6 +268,7 @@ export const api = {
       message?: string;
       claimed_hash?: string;
       claimed_result?: string;
+      pending_notary?: boolean;
       checks?: { label: string; ok: boolean; value: string }[];
       receipt?: ApiReceipt | null;
     }>("/v1/verify", req);
@@ -273,7 +276,7 @@ export const api = {
     if (r.outcome === "missing") return { outcome: "missing", seq: r.seq ?? 0, headSeq: r.head_seq ?? 0 };
     if (r.outcome === "bad") return { outcome: "bad", message: r.message ?? "We could not verify that." };
     if (r.outcome === "tampered") return { outcome: "tampered", seq: r.seq ?? 0, checks: r.checks ?? [], claimedHash: r.claimed_hash ?? "", claimedResult: num(r.claimed_result), receipt };
-    return { outcome: "ok", seq: r.seq ?? 0, checks: r.checks ?? [], receipt };
+    return { outcome: "ok", pending: r.pending_notary, seq: r.seq ?? 0, checks: r.checks ?? [], receipt };
   },
   restore: async (req: { kind: "file"; file: unknown } | { kind: "id" | "memo"; value: string }): Promise<RestoreResult> => {
     const r = await post<{ ok?: ApiReceipt[]; problem?: RestoreResult["problem"] }>("/v1/restore", req);

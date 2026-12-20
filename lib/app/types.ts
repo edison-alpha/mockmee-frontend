@@ -1,3 +1,22 @@
+export type SignedRecord<T = Record<string, unknown>> = {
+  body: T;
+  sha256: string;
+  signature: string;
+  key_id: string;
+};
+
+type Sample = { at: string; usd: string };
+export type PostRecord = SignedRecord<{
+  kind: "mockmee.post.v1";
+  text_source: string;
+  posted_at: string;
+  observed_at: string;
+  post_url?: string;
+  caller: string;
+  text: string;
+  zec_usd?: { source: string; first: Sample; last: Sample };
+}>;
+
 export type Coin = {
   symbol: string;
   name: string;
@@ -74,7 +93,7 @@ export type Parsed = {
 export type ParseResult =
   | { status: "found"; parsed: Parsed; readId: string; xVerified?: boolean }
   | { status: "ambiguous"; parsed: Parsed; readId: string; xVerified?: boolean; options: { coin: Coin; note: string; volume: string }[] }
-  | { status: "none"; caller: string; text: string; details?: { message: string; symbols?: string[]; contracts?: string[] } }
+  | { status: "none"; caller: string; text: string; record?: PostRecord; details?: { message: string; symbols?: string[]; contracts?: string[] } }
   | { status: "invalid" }
   | { status: "unreadable" };
 
