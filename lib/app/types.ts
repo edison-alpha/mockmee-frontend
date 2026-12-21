@@ -52,6 +52,8 @@ export type Receipt = {
   deadline: string;
   callPrice: number;
   peak: number;
+  peakAt?: string;
+  lowAt?: string;
   low: number;
   now: number;
   /** Result at the deadline as a multiple of the call price (short calls are inverted). */

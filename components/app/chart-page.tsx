@@ -161,7 +161,7 @@ export function ChartPage() {
           </dl>
           <p className="mt-6 flex items-center gap-2 border-t border-white/[0.06] pt-4 text-[12px] text-dim">
             <Info size={13} />
-            {meme ? `${r.coin.pair} trades from four.meme.` : `${r.coin.pair} one-minute prices from CoinGecko.`}
+            {r.coin.pair} prices from {r.coin.venue || "CoinGecko"}.
           </p>
         </Card>
       </div>

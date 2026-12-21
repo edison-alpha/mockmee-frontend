@@ -12,7 +12,7 @@ export const CHECK_STEPS = ["Post", "Confirm", "Pay", "Receipt"];
 
 /** What the Making screen shows while the backend works. `stage` is the matching value on the order. */
 export const MAKING_STEPS = [
-  { key: "pricing", title: "Get prices", body: "Historical ZEC/USD samples from CoinGecko" },
+  { key: "pricing", title: "Get prices", body: "Check historical USD prices for the selected asset" },
   { key: "computing", title: "Work out the result", body: "Peak, low, now and the $100 result" },
   { key: "notarizing", title: "Sign the receipt", body: "Record the signed result in the mockme ledger" },
   { key: "memo", title: "Finish the order", body: "Prepare your receipt link" },

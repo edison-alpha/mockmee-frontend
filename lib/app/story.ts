@@ -31,15 +31,14 @@ export type Beat = { when: string; title: string; body: string; icon: "post" | "
 
 export function beats(r: Receipt): Beat[] {
   const long = r.direction === "long";
-  const peakAt = new Date(new Date(r.postedAt).getTime() + (long ? 0.14 : 0.5) * 7 * 86_400_000).toISOString();
-  const lowAt = new Date(new Date(r.postedAt).getTime() + (long ? 0.8 : 0.16) * 7 * 86_400_000).toISOString();
+  const { peakAt, lowAt } = r;
   const sym = r.coin.symbol;
   const move = ((r.peak - r.callPrice) / r.callPrice) * 100;
   const down = ((r.low - r.callPrice) / r.callPrice) * 100;
   const list: Beat[] = [
-    { when: dayTime(r.postedAt), icon: "post", title: `@${r.caller} posted the call`, body: `${sym} was ${fmt(r, r.callPrice)}. The post said it would ${long ? "reach" : "fall to"} ${r.targetLabel}${r.coin.kind === "native" ? " this week" : ""}.` },
-    { when: dayTime(peakAt), icon: "up", title: `${sym} hit its highest point`, body: `${fmt(r, r.peak)}, ${pct(move)} from the call.${r.verdict === "missed" && long ? ` Still ${fmt(r, targetPrice(r) - r.peak)} short of the target.` : ""}` },
-    { when: dayShort(lowAt), icon: "down", title: `${sym} hit its lowest point`, body: `${fmt(r, r.low)}, ${pct(down)} from the call.` },
+    { when: dayTime(r.postedAt), icon: "post", title: `@${r.caller} posted the call`, body: `The first sampled price was ${fmt(r, r.callPrice)}. The target was ${r.targetLabel}.` },
+    { when: peakAt ? dayTime(peakAt) : "High", icon: "up", title: `${sym} hit its highest point`, body: `${fmt(r, r.peak)}, ${pct(move)} from the call.${r.verdict === "missed" && long ? ` Still ${fmt(r, targetPrice(r) - r.peak)} short of the target.` : ""}` },
+    { when: lowAt ? dayTime(lowAt) : "Low", icon: "down", title: `${sym} hit its lowest point`, body: `${fmt(r, r.low)}, ${pct(down)} from the call.` },
     { when: dayShort(r.deadline), icon: "clock", title: "The deadline passed", body: `${sym} was ${fmt(r, r.now)}. ${hundred(r).replace(" now", "")}.` },
   ];
   if (r.verdict === "called" && r.hitAt) list.splice(2, 0, { when: dayTime(r.hitAt), icon: "check", title: "The target was reached", body: `${sym} crossed ${r.targetLabel}. The call counts as called.` });

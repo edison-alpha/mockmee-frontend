@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { saveProof } from "@/lib/app/proof";
 import { ArrowLeft, ArrowUpRight, ChartLine, Check, Clipboard, Download, Globe, Image as ImageIcon, Info, Lock, ShieldCheck, Share2, TrendingDown, Type } from "lucide-react";
-import { PostText, TokenMention } from "./token-mention";
+import { AssetMention, PostText } from "./token-mention";
+import { usd } from "@/lib/app/format";
 import { api, ApiError } from "@/lib/app/api";
 import { actions, useApp } from "@/lib/app/store";
 import { useApi } from "@/lib/app/use-api";
@@ -179,13 +180,15 @@ export function ReceiptView() {
                   </Row>
                 </>
               ) : (
-                <Row label="Coin">
-                  <TokenMention label={"$" + r.coin.symbol} contract={r.coin.contract} /> · {r.coin.name}
+                <Row label="Asset">
+                  <AssetMention coin={r.coin} /> · {r.coin.pair}
                 </Row>
               )}
+              {r.coin.contract && !meme && <Row label="Contract" mono>{r.coin.contract}</Row>}
+              <Row label="Price source">{r.coin.venue || "CoinGecko"}</Row>
               <Row label="Direction">{r.direction === "long" ? "Long" : "Short"}</Row>
               <Row label="Target">{meme ? `${r.targetLabel.replace(" from the call", "")} by ${new Date(r.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : `${r.targetLabel} by ${new Date(r.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`}</Row>
-              <Row label="Lowest after call">{meme ? `${r.low.toFixed(6)} ZEC` : `$${r.low.toFixed(2)}`}</Row>
+              <Row label="Lowest after call">{meme ? `${r.low.toFixed(6)} ZEC` : usd(r.low)}</Row>
               <Row label="Deadline result">
                 <span className={verdictTone}>{r.verdict === "called" ? (r.hitAt ? `Target reached ${new Date(r.hitAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : "Target reached") : "Target not reached"}</span>
               </Row>
@@ -219,7 +222,7 @@ export function ReceiptView() {
         </div>
       </div>
 
-      <p className="mt-6 text-[12px] text-dim">Price data by CoinGecko. Not financial advice. mockme shows what happened, not what will.</p>
+      <p className="mt-6 text-[12px] text-dim">Prices from {r.coin.venue || "CoinGecko"}. Results use recorded samples and may miss moves between them.</p>
       <ShareModal r={r} open={share} onClose={() => setShare(false)} />
       </>}
     </div>

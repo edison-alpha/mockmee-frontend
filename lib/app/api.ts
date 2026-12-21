@@ -83,6 +83,8 @@ export type ApiReceipt = {
   deadline: string;
   call_price: string;
   peak: string;
+  peak_at?: string;
+  low_at?: string;
   low: string;
   now: string;
   result: string;
@@ -130,6 +132,8 @@ export const toReceipt = (r: ApiReceipt): Receipt => ({
   deadline: r.deadline,
   callPrice: num(r.call_price),
   peak: num(r.peak),
+  peakAt: r.peak_at,
+  lowAt: r.low_at,
   low: num(r.low),
   now: num(r.now),
   result: num(r.result),

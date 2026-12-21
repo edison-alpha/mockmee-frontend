@@ -7,7 +7,7 @@ import { ArrowRight, CircleAlert, CircleCheck, Eye, ImageIcon, Info, Link2, Lock
 import { MarketLookup } from "./market-lookup";
 import { AsciiReceipt } from "./ascii-receipt";
 import { postMarkets } from "@/lib/app/markets";
-import { lookup, PostText, price, TokenMention } from "./token-mention";
+import { AssetMention, lookup, PostText, price, TokenMention } from "./token-mention";
 import { saveProof } from "@/lib/app/proof";
 import { api, ApiError } from "@/lib/app/api";
 import { parseLink, type Mode } from "@/lib/app/check";
@@ -209,7 +209,7 @@ export function NewCheck() {
 
   return (
     <div>
-      <PageTitle title="New check" sub="Check a token’s current price or review a ZEC price prediction from X."
+      <PageTitle title="New check" sub="Check a crypto, meme coin or US stock prediction. Include a ticker and target, such as $BTC to $100,000 or $AAPL stock to $350. For DEX tokens, add the network and contract."
         action={pending ? <Btn size="sm" href={pending.status === "confirmed" ? "/check/making" : "/check/pay"}>
           {pending.status === "confirmed" ? "Open result" : "Resume payment"}
         </Btn> : last ? <Btn size="sm" variant="secondary" href={receiptHref(last)}>View receipt #{last.id}</Btn> : undefined}
@@ -540,7 +540,8 @@ function Found({ parsed, change, edit, setEdit }: { parsed: Parsed; change: (p: 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl bg-surface-2 px-4 py-3.5">
           <p className="text-[12px] text-mute">Coin</p>
-          <p className="mt-1.5 text-[15px] font-semibold text-white"><TokenMention label={"$" + parsed.coin.symbol} contract={parsed.coin.contract} /> · {parsed.coin.name}</p>
+          <p className="mt-1.5 text-[15px] font-semibold text-white"><AssetMention coin={parsed.coin} /> · {parsed.coin.venue || parsed.coin.name}</p>
+          {parsed.coin.contract && <p className="mt-1 break-all font-mono text-xs text-mute">{parsed.coin.contract}</p>}
         </div>
         <Cell label="Direction" editing={edit === "direction"} onEdit={() => setEdit(edit === "direction" ? null : "direction")} editor={
           <Pick
@@ -728,10 +729,11 @@ function CallPreview({ parsed, verified }: { parsed: Parsed; verified: boolean }
           <p className="text-[12px] text-mute">{verified ? "Verified on X · " : ""}{dayTime(parsed.postedAt)} UTC</p>
         </div>
       </div>
-      <p className="mt-5 text-[15px] leading-relaxed text-ink">“<PostText text={parsed.text} />”</p>
+      <p className="mt-5 text-[15px] leading-relaxed text-ink">“<PostText text={parsed.text} coin={parsed.coin} />”</p>
       <dl className="mt-5 divide-y divide-white/[0.05] text-[13px]">
         {[
-          ["Coin", `${parsed.coin.symbol} · ${parsed.coin.pair}`],
+          ["Asset", parsed.coin.pair],
+          ["Price source", parsed.coin.venue || "CoinGecko"],
           ["Direction", parsed.direction === "long" ? "Long" : "Short"],
           ["Target", parsed.targetLabel],
           ["Deadline", dayLong(parsed.deadline)],

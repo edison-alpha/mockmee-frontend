@@ -22,6 +22,7 @@ export const mult = (n: number) => `${n.toFixed(2)}x`;
 export const pct = (n: number, digits = 1) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(digits)}%`;
 
 export function usd(n: number) {
+  if (n > 0 && n < 0.01) return "$" + n.toLocaleString("en-US", { maximumSignificantDigits: 6 });
   if (n >= 100) return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return `$${n.toFixed(2)}`;
 }

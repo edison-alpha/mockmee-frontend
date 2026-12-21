@@ -126,13 +126,19 @@ export function TokenMention({ label, contract, eager = true }: { label: string;
   );
 }
 
-export function PostText({ text, coin }: { text: string; coin?: { symbol: string; contract?: string } }) {
+export function AssetMention({ coin, label }: { coin: { symbol: string; contract?: string; venue?: string }; label?: string }) {
+  if (coin.venue?.startsWith("Stock Analysis")) return <a href={`https://stockanalysis.com/stocks/${coin.symbol.toLowerCase()}/history/`} target="_blank" rel="noreferrer" className="font-semibold text-teal">{label ?? "$" + coin.symbol} ↗</a>;
+  return <TokenMention label={label ?? "$" + coin.symbol} contract={coin.contract} />;
+}
+
+export function PostText({ text, coin }: { text: string; coin?: { symbol: string; contract?: string; venue?: string } }) {
   const parts = text.split(/(https?:\/\/\S+|[$#][a-zA-Z][a-zA-Z0-9]{0,14}\b|\bZEC\b)/gi);
   const seen = new Set<string>();
   return parts.map((part, index) => {
     if (index % 2 === 0 || /^https?:/i.test(part)) return part;
     const symbol = part.replace(/^[$#]/, "").toUpperCase();
     seen.add(symbol);
+    if (coin?.symbol === symbol) return <AssetMention key={index} coin={coin} label={part} />;
     return <TokenMention key={index} label={part} contract={coin?.symbol === symbol ? coin.contract : undefined} eager={seen.size <= 4} />;
   });
 }
