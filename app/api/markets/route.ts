@@ -65,17 +65,19 @@ async function coinPrices(coins: Coin[]) {
   return prices;
 }
 
-async function pools(query: string) {
+async function pools(query: string, networkFilter?: string, exact = isContract(query)) {
   const result = await get<{ data: Pool[]; included?: Token[] }>(terminal, "/search/pools", {
-    query, include: "base_token,quote_token",
+    query, include: "base_token,quote_token", ...(networkFilter ? { network: networkFilter } : {}),
   });
   const tokens = new Map(result.included?.map((token) => [token.id, token.attributes]));
   const byToken = new Map<string, MarketPrice>();
   const linkedCoins = new Map<string, Coin>();
   const suggestions = new Set<string>();
-  const addressSearch = isContract(query);
+  const addressSearch = exact;
   for (const pool of result.data) {
-    const network = pool.id.split("_")[0];
+    const suffix = "_" + pool.attributes.address;
+    const network = pool.id.endsWith(suffix) ? pool.id.slice(0, -suffix.length) : pool.id.split("_")[0];
+    if (networkFilter && network !== networkFilter) continue;
     for (const side of ["base_token", "quote_token"] as const) {
       const id = pool.relationships[side].data.id;
       const token = tokens.get(id);
@@ -106,12 +108,17 @@ async function pools(query: string) {
 }
 
 export async function GET(request: Request) {
-  const query = marketQuery(new URL(request.url).searchParams.get("q") ?? "");
+  const params = new URL(request.url).searchParams;
+  const raw = params.get("q")?.trim() ?? "";
+  const network = params.get("network") ?? "";
+  const exact = params.get("exact") === "1";
+  if (network && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(network)) return Response.json({ error: "Invalid network." }, { status: 400 });
+  const query = exact ? (/^[A-Za-z0-9][A-Za-z0-9_.:+~-]{0,159}$/.test(raw) ? raw : "") : marketQuery(raw);
   if (!query) return Response.json({ error: "Enter a ticker, token name or full contract address." }, { status: 400 });
 
-  const onchain = pools(query);
+  const onchain = pools(query, network || undefined, exact || isContract(query));
   // For contracts, only use a CoinGecko ID linked to the exact token by the provider.
-  const coins = isContract(query) ? onchain.then((result) => result.linkedCoins) : findCoins(query);
+  const coins = network ? Promise.resolve([] as Coin[]) : exact || isContract(query) ? onchain.then((result) => result.linkedCoins) : findCoins(query);
   const [listed, dex] = await Promise.allSettled([coins.then(coinPrices), onchain]);
   const result: MarketResult = { prices: [], unavailable: [], suggestions: [], fetchedAt: Date.now() };
   if (listed.status === "fulfilled") result.prices.push(...listed.value);

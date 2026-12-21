@@ -9,16 +9,18 @@ import { useApi } from "@/lib/app/use-api";
 const requests = new Map<string, Promise<MarketResult>>();
 export const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 8 });
 
-export function lookup(query: string): Promise<MarketResult> {
-  const active = requests.get(query);
+export function lookup(query: string, network?: string, exact = false): Promise<MarketResult> {
+  const params = new URLSearchParams({ q: query, ...(network ? { network } : {}), ...(exact ? { exact: "1" } : {}) });
+  const key = params.toString();
+  const active = requests.get(key);
   if (active) return active;
-  const pending = fetch("/api/markets?q=" + encodeURIComponent(query))
+  const pending = fetch("/api/markets?" + key)
     .then((res) => {
       if (!res.ok) throw new Error("Market lookup failed");
       return res.json() as Promise<MarketResult>;
     })
-    .finally(() => requests.delete(query));
-  requests.set(query, pending);
+    .finally(() => requests.delete(key));
+  requests.set(key, pending);
   return pending;
 }
 
@@ -50,14 +52,14 @@ function MarketLink({ item }: { item: MarketPrice }) {
   );
 }
 
-export function TokenMention({ label, contract, eager = true }: { label: string; contract?: string; eager?: boolean }) {
+export function TokenMention({ label, contract, network, eager = true }: { label: string; contract?: string; network?: string; eager?: boolean }) {
   const symbol = label.replace(/^[$#]/, "").toUpperCase();
   const query = contract || symbol;
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
-  const { data, error, loading, reload } = useApi(eager || position ? query : null, () => lookup(query));
+  const { data, error, loading, reload } = useApi(eager || position ? JSON.stringify([query,network,!!contract]) : null, () => lookup(query, network, !!contract));
   const prices = data?.prices.filter((item) => item.symbol.toUpperCase() === symbol) ?? [];
   const native = !contract && symbol === "ZEC";
   const featured = native ? prices.find((item) => item.url.endsWith("/coins/zcash")) : prices[0];
@@ -128,7 +130,8 @@ export function TokenMention({ label, contract, eager = true }: { label: string;
 
 export function AssetMention({ coin, label }: { coin: { symbol: string; contract?: string; venue?: string }; label?: string }) {
   if (coin.venue?.startsWith("Stock Analysis")) return <a href={`https://stockanalysis.com/stocks/${coin.symbol.toLowerCase()}/history/`} target="_blank" rel="noreferrer" className="font-semibold text-teal">{label ?? "$" + coin.symbol} ↗</a>;
-  return <TokenMention label={label ?? "$" + coin.symbol} contract={coin.contract} />;
+  const network = coin.venue?.startsWith("GeckoTerminal · ") ? coin.venue.slice("GeckoTerminal · ".length) : undefined;
+  return <TokenMention label={label ?? "$" + coin.symbol} contract={coin.contract} network={network} />;
 }
 
 export function PostText({ text, coin }: { text: string; coin?: { symbol: string; contract?: string; venue?: string } }) {
